@@ -4,24 +4,24 @@ permissions:
   contents: read
   actions: read
 env:
-  CANDIDATE_RUN_ID: '45459930763'
+  CANDIDATE_RUN_ID: '46194760966'
   CANDIDATE_BRANCH: 'codex/skill-document-presentation-20261125'
-  CANDIDATE_SOURCE: 'c81fda47073b92938a45da1bfd5afd8b6e8fa4ce'
-  CANDIDATE_ARTIFACT: 'Agent_Resource_Manager_v0.3.0-dev.1_windows_x64_candidate_c81fda47073b92938a45da1bfd5afd8b6e8fa4ce'
-  CANDIDATE_ARTIFACT_ID: '14954871336'
-  CANDIDATE_SHA256: '1b882dd3021cfc8075e3ede312e17c545223ced4498e80692ca706b8b2f872c7'
-  CANDIDATE_ARCHIVE_SHA256: 'cabe04552e9d1f1aeb13c438713d4c30e01a74feda484b9fba7bd91cbbb96d62'
-  CANDIDATE_BUILD_INFO_SHA256: 'b95b7bce39d11803fd2b6c0a1ae273e485b2eba4a0d243aac735113455ecf3dd'
-  FIRST_SEARCH_RUN_ID: '45464633279'
-  FIRST_SEARCH_ARTIFACT_ID: '14955390374'
-  FIRST_SEARCH_SHA256: '8157f80bd5ae49df3bd9a9bb67578fc0ff9fa1fb96a17269dcbe8b8cc1f7f970'
-  FIRST_SEARCH_ARCHIVE_SHA256: '84c8e9218f22dbe795bf8b797246a16ee0a00e183d91415ef37515505b7b9dfa'
+  CANDIDATE_SOURCE: 'd008b8f96fe2f9e83787d15ecfb938d9c813909f'
+  CANDIDATE_ARTIFACT: 'Agent_Resource_Manager_v0.3.0-dev.1_windows_x64_candidate_d008b8f96fe2f9e83787d15ecfb938d9c813909f'
+  CANDIDATE_ARTIFACT_ID: '15284201327'
+  CANDIDATE_SHA256: '7bc6aedd5eb014a754d7600d550a2e8860f8ff50c1d43d185b1888827a73faea'
+  CANDIDATE_ARCHIVE_SHA256: '3c9022e0a94b1a147f090f3c5ab4f3db556b6e7ca91a208a23346a0e31dba0a4'
+  CANDIDATE_BUILD_INFO_SHA256: '6bede213afcc43cbad886c0c74e484a7201e2497fc354391642026646b368b28'
+  FIRST_SEARCH_RUN_ID: '46196872289'
+  FIRST_SEARCH_ARTIFACT_ID: '15284460246'
+  FIRST_SEARCH_SHA256: '0c35d2b4bc75346c5e8090ef15ba0128fbb40e46cb72fca277720111e4b73f79'
+  FIRST_SEARCH_ARCHIVE_SHA256: '1b9c0ce82455c2b5d7f0513dabe727f04609643016e767d547c0a2581c1b9bfe'
   FIRST_SEARCH_FIXTURE_SHA256: 'bd3bb8c680b1b7578d376583ab4b416c88ee47b66ae66b813bee455ca31ba3a1'
   FIRST_SEARCH_EDIT_BOUNDS: '411,294,501,52'
   FIRST_SEARCH_RESULT_BOUNDS: '433,671,201,31'
 jobs:
   references:
-    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-visual-references-c81fda4-20261125-r2' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
+    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-visual-references-d008b8f-20261129' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
     runs-on: windows-latest
     timeout-minutes: 25
     defaults:
