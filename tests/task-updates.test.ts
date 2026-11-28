@@ -12,6 +12,7 @@ const listeners = new Map<string, Set<(event: any) => void>>();
 let registration: ((name: string, listener: (event: any) => void) => Promise<() => void>) | undefined;
 let response: any;
 let initialTasks: any[] = [];
+let pendingList: Promise<any[]> | undefined;
 let started: any;
 let calls: any[] = [];
 Object.assign(globalThis, { taskHarness: {
@@ -23,7 +24,7 @@ Object.assign(globalThis, { taskHarness: {
   isTauri: () => true,
   invoke: async (_command: string, { request }: any) => {
     calls.push(request);
-    if (request.action === 'list_tasks') return { tasks: initialTasks };
+    if (request.action === 'list_tasks') return { tasks: pendingList ? await pendingList : initialTasks };
     if (request.action === 'start_task') return { task: typeof started === 'function' ? await started(request) : started };
     if (request.action === 'get_task') return { task: typeof response === 'function' ? await response(request) : response };
     throw new Error(`Unexpected request: ${request.action}`);
@@ -41,7 +42,7 @@ async function setup(strict = false) {
   await act(async () => root.render(strict ? createElement(StrictMode, null, createElement(Probe)) : createElement(Probe)));
   commits = 0;
 }
-afterEach(async () => { await act(async () => root?.unmount()); listeners.clear(); registration = undefined; initialTasks = []; calls = []; started = undefined; response = undefined; });
+afterEach(async () => { await act(async () => root?.unmount()); listeners.clear(); registration = undefined; initialTasks = []; pendingList = undefined; calls = []; started = undefined; response = undefined; });
 const task = (patch = {}) => ({ id: 'one', action: 'get_document', label: '读取说明', status: 'running', stage: '读取中', createdAt: '2026-11-03T00:00:00Z', origin: { paneId: 'skill-one' }, cancellable: true, ...patch });
 const emitNative = async (name: string, payload: any) => act(async () => { for (const listener of listeners.get(name) || []) listener({ payload }); });
 const emit = (value: any) => emitNative('task-updated', { task: structuredClone(value) });
@@ -231,6 +232,22 @@ test('list hydration and history-clear replacement also avoid pinning check snap
   assert.equal(current.tasks.find((item: any) => item.id === 'check-retained').result, undefined);
   assert.equal(current.tasks.find((item: any) => item.id === 'check-retained').resources, undefined);
   assert.equal(current.tasks.find((item: any) => item.id === 'document').result, document);
+});
+
+test('history reads that overlap newer events retain every active task and the newest 100 completed tasks', async () => {
+  const delayed = deferred<any[]>();
+  pendingList = delayed.promise;
+  const history = Array.from({ length: 100 }, (_, i) => task({
+    id: `finished-${i}`, status: 'succeeded', createdAt: new Date(1_000 + i).toISOString(),
+  }));
+  await setup();
+  await emit(task({ id: 'recent', status: 'succeeded' }));
+  await emit(task({ id: 'active', createdAt: new Date(0).toISOString() }));
+  await act(async () => delayed.resolve(history));
+  const expectedIds = ['recent', ...history.slice(1).reverse().map(item => item.id), 'active'];
+  assert.deepEqual(current.tasks.map((item: any) => item.id), expectedIds);
+  await emitNative('task-history-cleared', { clearedTaskIds: ['unrelated'], tasks: history });
+  assert.deepEqual(current.tasks.map((item: any) => item.id), expectedIds);
 });
 
 test('only check results are omitted; previews, exports and document results stay available', async () => {

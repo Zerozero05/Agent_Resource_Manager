@@ -192,6 +192,7 @@ v0.2.7通过351项Rust测试、136项Node测试、TypeScript／Vite、格式与C
 
 | 版本 | 日期 | 主要变更 |
 | --- | --- | --- |
+| 检查进度与操作记录（开发中） | 2026-11-29 | 1、任务进度更新时减少重复统计。启动期间收到新进度时，操作记录保留最近 100 条已结束任务和所有进行中任务。[详情](CHANGELOG.md#task-progress-history-20261129) |
 | 打开工作台（开发中） | 2026-11-28 | 1、窗口正常打开时只读取一次技能库。通知连接较慢时仍可显示内容，恢复连接后会核对最新状态。[详情](CHANGELOG.md#workspace-startup-read-20261128) |
 | 自动导入目录（开发中） | 2026-11-28 | 1、加快多个 Skill 分别登记时的监视目录筛选。已登记共同父目录时，仍只监视该父目录。[详情](CHANGELOG.md#auto-import-watch-paths-20261128) |
 | 工作区与自动检查（开发中） | 2026-11-28 | 1、重复保存相同的页面位置时，跳过写盘和窗口通知。[详情](CHANGELOG.md#workspace-and-automatic-comparison-20261128)<br>2、自动复查直接比对管理记录，减少大技能库的临时内存占用。[详情](CHANGELOG.md#workspace-and-automatic-comparison-20261128)<br>3、Windows 在大结果检查后利用任务空闲时机释放临时内存。[详情](CHANGELOG.md#workspace-and-automatic-comparison-20261128) |

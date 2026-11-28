@@ -8,6 +8,18 @@ export type ManagerTask = { id: string; action: string; label: string; status: s
 export const terminalTask = (task: ManagerTask) => !['queued', 'running'].includes(task.status);
 export const taskStatus: Record<string, string> = { queued: '排队中', running: '进行中', succeeded: '完成', partial: '部分完成', failed: '失败', cancelled: '已取消', interrupted: '已中断 · 需核实' };
 const api = <T,>(action: string, args: Record<string, unknown> = {}) => invoke<T>('manager_request', { request: { action, ...args } });
+function recentTasks(tasks: ManagerTask[]) {
+  tasks.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const historyLimit = 100;
+  if (tasks.length <= historyLimit) return tasks;
+  let completed = 0;
+  return tasks.filter(task => {
+    if (!terminalTask(task)) return true;
+    completed++;
+    return completed <= historyLimit;
+  });
+}
+
 function taskForList(task: ManagerTask): ManagerTask {
   // Scheduling keys remain available in the original API response and backend.
   const { resources: _resources, completionStamp: _completionStamp, ...metadata } = task;
@@ -39,13 +51,13 @@ export function useTasks() {
     // Events and polling can report the same state. Keep consumer identities stable
     // without serializing potentially large results or hiding actual progress changes.
     if (existing && existing.result === current.result && JSON.stringify({ ...existing, result: undefined }) === JSON.stringify({ ...current, result: undefined })) return previous;
-    return [current, ...previous.filter(item => item.id !== task.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).filter((item, index, all) => !terminalTask(item) || all.slice(0, index).filter(terminalTask).length < 100);
+    return recentTasks([current, ...previous.filter(item => item.id !== task.id)]);
   }); }, []);
   const acceptClear = useCallback((value: { tasks?: ManagerTask[]; clearedTaskIds: string[] }) => {
     for (const id of value.clearedTaskIds) clearedIds.current.add(id);
     while (clearedIds.current.size > 2000) clearedIds.current.delete(clearedIds.current.values().next().value!);
     const current = (value.tasks || []).map(taskForList);
-    if (mounted.current) setTasks(previous => [...current, ...previous.filter(task => !clearedIds.current.has(task.id) && !current.some(item => item.id === task.id))].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+    if (mounted.current) setTasks(previous => recentTasks([...current, ...previous.filter(task => !clearedIds.current.has(task.id) && !current.some(item => item.id === task.id))]));
   }, []);
   useEffect(() => {
     mounted.current = true;
@@ -53,7 +65,7 @@ export function useTasks() {
     let disposed = false;
     let stop: (() => void) | undefined;
     let stopClear: (() => void) | undefined;
-    void api<{ tasks: ManagerTask[] }>('list_tasks').then(value => { if (!disposed) setTasks(previous => [...previous, ...value.tasks.filter(task => !task.hidden && !clearedIds.current.has(task.id) && !previous.some(item => item.id === task.id)).map(taskForList)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))); }).catch(() => undefined);
+    void api<{ tasks: ManagerTask[] }>('list_tasks').then(value => { if (!disposed) setTasks(previous => recentTasks([...previous, ...value.tasks.filter(task => !task.hidden && !clearedIds.current.has(task.id) && !previous.some(item => item.id === task.id)).map(taskForList)])); }).catch(() => undefined);
     void listen<{ task: ManagerTask }>('task-updated', event => { if (!disposed) accept(event.payload.task); }).then(unlisten => { if (!disposed) stop = unlisten; else unlisten(); }).catch(() => undefined);
     void listen<{ tasks: ManagerTask[]; clearedTaskIds: string[] }>('task-history-cleared', event => { if (!disposed) acceptClear(event.payload); }).then(unlisten => { if (!disposed) stopClear = unlisten; else unlisten(); }).catch(() => undefined);
     return () => { disposed = true; mounted.current = false; stop?.(); stopClear?.(); };
