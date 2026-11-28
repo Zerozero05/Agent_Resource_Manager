@@ -19,7 +19,7 @@ env:
   APPROVAL_SHA256: 'd632496a6c8877ba99834cc08dff20e8c5748a92475cb114bacae82fb763d981'
 jobs:
   stability:
-    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-visual-stability-d008b8f-20261129' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
+    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-visual-stability-d008b8f-20261129-obstruction' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -60,6 +60,7 @@ jobs:
           }
           $wrapper = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'arm-visual-wrapper')
           Copy-Item -LiteralPath 'scripts/run-hosted-visual-stability.ps1','scripts/quit-physical-memory-session.ps1' -Destination $wrapper.FullName
+          Copy-Item -LiteralPath 'scripts/WarmupWindowObserver.cs' -Destination $wrapper.FullName
           Copy-Item -LiteralPath $approval.FullName -Destination (Join-Path $wrapper.FullName 'visual-approval.json')
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -126,5 +127,13 @@ jobs:
         with:
           name: Agent_Resource_Manager_visual_stability_${{ github.run_id }}_${{ github.run_attempt }}
           path: ${{ runner.temp }}/arm-visual-stability-result/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Preserve early warm-up window identities separately
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Agent_Resource_Manager_warmup_window_metadata_${{ github.run_id }}_${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arm-window-observation/
           if-no-files-found: warn
           retention-days: 14

@@ -161,6 +161,9 @@ $fixture | & node --input-type=module - $root
 if ($LASTEXITCODE -ne 0) { throw 'The deterministic synthetic fixture could not be rehydrated.' }
 $localDescriptor = Join-Path $root 'visual-dataset.json'
 $quitHelper = Join-Path $PSScriptRoot 'quit-physical-memory-session.ps1'
+$windowLog = Join-Path $env:RUNNER_TEMP 'arm-window-observation'
+[void][IO.Directory]::CreateDirectory($windowLog)
+Add-Type -Path (Join-Path $PSScriptRoot 'WarmupWindowObserver.cs')
 
 function Run-Measurement([string]$phase, [int]$maxMinutes) {
     $reportFile = Join-Path $root "$phase-result.json"
@@ -180,6 +183,7 @@ function Run-Measurement([string]$phase, [int]$maxMinutes) {
     }
     foreach ($name in @('GH_TOKEN', 'GITHUB_TOKEN')) { [void]$startInfo.Environment.Remove($name) }
     $process = [Diagnostics.Process]::Start($startInfo)
+    $metadata = [WarmupWindowObserver]::new($executable)
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try {
         $stderr = $process.StandardError.ReadToEndAsync()
@@ -197,6 +201,8 @@ function Run-Measurement([string]$phase, [int]$maxMinutes) {
             if ($null -ne $quitProof) { throw 'Duplicate normal-quit signal.' }
             $inProgress = Get-Content -Raw -LiteralPath $reportFile | ConvertFrom-Json
             $identity = $inProgress.identity
+            $obstructed = $inProgress.error -like '*visible window overlaps a frozen ROI*'
+            [IO.File]::WriteAllLines((Join-Path $windowLog "$phase-windows.txt"), $metadata.Finish($obstructed))
             if ($inProgress.mode -cne $phase -or $inProgress.candidateSha256 -cne $candidateSha256 -or
                 $inProgress.referenceSha256 -cne $receipt.referenceSha256 -or $inProgress.approvalSha256 -cne $ApprovalSha256 -or
                 $identity.pid -ne $inProgress.pid -or $identity.pid -le 0 -or $identity.windowHandle -le 0 -or
@@ -224,6 +230,7 @@ function Run-Measurement([string]$phase, [int]$maxMinutes) {
         if ($process.ExitCode -ne 0) { throw "$phase did not pass the original native verdict." }
         return $sourceReport
     } finally {
+        $metadata.Dispose()
         if (Test-Path -LiteralPath $reportFile -PathType Leaf) { Copy-Item -LiteralPath $reportFile -Destination $measurements }
         if ($null -ne $stderr -and $stderr.IsCompletedSuccessfully -and $stderr.Result) {
             [IO.File]::WriteAllText((Join-Path $measurements "$phase-harness-stderr.txt"), $stderr.Result)
