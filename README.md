@@ -4,7 +4,7 @@ Windows-first desktop manager for local and GitHub Agent Skills and independent 
 
 **开发预览：v0.3.0-dev.1，尚未公开发行。** 在现有 Skill 管理基础上增加工具登记、受管动作、安装包文件预览、分级卸载、配置导入导出、维护窗口、场景和统一快捷入口。资源保持原位，GUI 与本地 MCP 共用后台；现有功能与数据继续保留。[开发预览说明](docs/RELEASE_v0.3.0-dev.1.md)
 
-当前 Windows 便携预览对应 `98304b5`。打开工作台时，健康连接下完整技能库只需读取一次。1,000 个 Skill 各自登记目录时，自动导入的一次目录筛选中位耗时从 70.80 ms 降到 0.82 ms。试用已有管理器时，先从右上角「？」选择「完全退出管理器」，再从试用目录启动。[当前预览源码](https://github.com/Zerozero05/Agent_Resource_Manager/tree/98304b5efd2d6d9a9f6dcf1b7118e27ee554ae69) · [本轮更新](CHANGELOG.md#auto-import-watch-paths-20261128)
+当前 Windows 开发候选为 `d008b8f`。在 1,000 项合成库中，输入或清空搜索词时，空选区多触发的一次界面更新已消除。后台任务进度与首次读入的历史共用最近 100 条已结束记录上限，进行中的任务始终可查看。使用独立数据目录试用时，如已有管理器界面在运行，请先从右上角「？」选择「完全退出管理器」。[候选源码](https://github.com/Zerozero05/Agent_Resource_Manager/tree/d008b8f96fe2f9e83787d15ecfb938d9c813909f) · [版本与验收说明](docs/RELEASE_v0.3.0-dev.1.md#preview-20261129)
 
 已完成整机性能测量的候选 `6239e8e` 在检查、下载和更新期间完成了 1,200 次真实操作，最长 430.02 ms。12 组均达到允许的小幅超时标准，原定 200 ms 目标及 30 分钟内存稳定性还有差距。[实测明细与适用版本](docs/RELEASE_v0.3.0-dev.1.md#preview-20261128)
 
@@ -192,6 +192,7 @@ v0.2.7通过351项Rust测试、136项Node测试、TypeScript／Vite、格式与C
 
 | 版本 | 日期 | 主要变更 |
 | --- | --- | --- |
+| 技能库搜索（开发中） | 2026-11-29 | 1、输入或清空搜索条件时减少一次多余的界面更新，切换条件后照常清除原有勾选。[详情](CHANGELOG.md#library-search-selection-20261129) |
 | 检查进度与操作记录（开发中） | 2026-11-29 | 1、任务进度更新时减少重复统计。启动期间收到新进度时，操作记录保留最近 100 条已结束任务和所有进行中任务。[详情](CHANGELOG.md#task-progress-history-20261129) |
 | 打开工作台（开发中） | 2026-11-28 | 1、窗口正常打开时只读取一次技能库。通知连接较慢时仍可显示内容，恢复连接后会核对最新状态。[详情](CHANGELOG.md#workspace-startup-read-20261128) |
 | 自动导入目录（开发中） | 2026-11-28 | 1、加快多个 Skill 分别登记时的监视目录筛选。已登记共同父目录时，仍只监视该父目录。[详情](CHANGELOG.md#auto-import-watch-paths-20261128) |

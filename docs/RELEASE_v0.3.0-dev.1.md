@@ -1,5 +1,15 @@
 # v0.3.0-dev.1
 
+<a id="preview-20261129"></a>
+
+## 技能库搜索与后台进度（2026-11-29）
+
+`d008b8f` 包含本轮两项调整。搜索框已无勾选项时，输入和清空会少触发一次界面更新。后台任务的进度变化通过一次遍历更新列表，保留进行中的任务和最近的 100 条已结束记录。操作详情、原文件及管理库沿用既有格式。[搜索与选择](../CHANGELOG.md#library-search-selection-20261129) · [进度与记录](../CHANGELOG.md#task-progress-history-20261129)
+
+本地 x64 候选已完成离线构建。独立核对便携 ZIP 内四个文件、内嵌界面、41 个后台工具及正常退出。解包安装候选后，程序与许可文件和便携包逐字节相同。便携 ZIP 的 SHA-256 为 `9019fe2e2f3292b572cb8cfa6742fddb234d70b6b3c0c35fb92bcab9a81c9a56`，安装候选为 `dd18f24653caa6eaad5386e2ffcc4db798a6bbdb72d7ba80fecf96be1dbf74dd`。
+
+上一候选 `98304b5` 的全新安装、升级及卸载记录见下节。1,200 次 Windows 操作与 30 分钟内存结果分别注明实测提交。[本轮 Windows 构建](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46194760966)
+
 <a id="preview-20261128"></a>
 
 ## Windows 便携预览（2026-11-28）
