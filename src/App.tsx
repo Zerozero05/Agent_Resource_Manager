@@ -871,7 +871,6 @@ export default function SessionApp() {
     const requestedIndex = libraryMode === 'details' && view === 'skills' && requestedDetailSkill.current ? matching.findIndex(skill => skill.id === requestedDetailSkill.current) : -1;
     requestedDetailSkill.current = null;
     const nextPage = requestedIndex >= 0 ? Math.floor(requestedIndex / libraryPageSize) + 1 : filtersChanged ? 1 : libraryResult.page;
-    if (filtersChanged) setCheckedSkills([]);
     if (libraryPage !== nextPage) setLibraryPage(nextPage);
     if (libraryMode === 'details' && view === 'skills') {
       const pageItems = paginateLibrary(matching, nextPage, libraryPageSize).items;
@@ -879,7 +878,11 @@ export default function SessionApp() {
       if (target && target.id !== selectedId) { setSelectedId(target.id); setTab('docs'); }
     }
   }, [isHome, libraryQueryKey, libraryPage, libraryPageSize, libraryResult.page, matching, selectedId, libraryMode, view]);
-  useEffect(() => { setCheckedSkills([]); selectionAnchor.current = null; closeFloatingMenu(); }, [libraryQueryKey, closeFloatingMenu]);
+  useEffect(() => {
+    setCheckedSkills(previous => previous.length ? [] : previous);
+    selectionAnchor.current = null;
+    closeFloatingMenu();
+  }, [libraryQueryKey, closeFloatingMenu]);
   function changeLibraryPage(page: number) { setCheckedSkills([]); selectionAnchor.current = null; closeFloatingMenu(); setLibraryNavigation(value => value + 1); setLibraryPage(page); }
   const exportSkillContext = modal?.kind === 'export' ? state.skills.find(item => item.id === modal.skill.id) || modal.skill : detailVisible ? selected : undefined;
   const exportLeaseSkillId = useRef<string | undefined>(seed('exportLeaseSkillId', undefined));
