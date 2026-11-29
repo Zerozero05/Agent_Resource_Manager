@@ -1,20 +1,20 @@
-name: Verify three native workloads on one hosted Windows machine (c81fda4)
+name: Verify three native workloads on one hosted Windows machine (00b0f6e)
 on: create
 permissions:
   contents: read
   actions: read
 env:
-  CANDIDATE_RUN_ID: '45459930763'
-  CANDIDATE_JOB_ID: '138679414127'
-  CANDIDATE_SOURCE: c81fda47073b92938a45da1bfd5afd8b6e8fa4ce
-  CANDIDATE_ARTIFACT: Agent_Resource_Manager_v0.3.0-dev.1_windows_x64_candidate_c81fda47073b92938a45da1bfd5afd8b6e8fa4ce
-  CANDIDATE_ARTIFACT_ID: '14954871336'
-  CANDIDATE_SHA256: '1b882dd3021cfc8075e3ede312e17c545223ced4498e80692ca706b8b2f872c7'
-  CANDIDATE_ARCHIVE_SHA256: 'cabe04552e9d1f1aeb13c438713d4c30e01a74feda484b9fba7bd91cbbb96d62'
-  CANDIDATE_BUILD_INFO_SHA256: 'b95b7bce39d11803fd2b6c0a1ae273e485b2eba4a0d243aac735113455ecf3dd'
+  CANDIDATE_RUN_ID: '46256839097'
+  CANDIDATE_JOB_ID: '141327255829'
+  CANDIDATE_SOURCE: 00b0f6edd107b88693fb9e24d6851868f370d33b
+  CANDIDATE_ARTIFACT: Agent_Resource_Manager_v0.3.0-dev.1_windows_x64_candidate_00b0f6edd107b88693fb9e24d6851868f370d33b
+  CANDIDATE_ARTIFACT_ID: '15309595168'
+  CANDIDATE_SHA256: '12a279baccbaf7e6d319ce160c1a25b1015df83566ce190ec72e9c2d0b567ff1'
+  CANDIDATE_ARCHIVE_SHA256: 'e815da706b709a4fb787f791128da2b4a24eeb96bd6fee945f0fda1845c7893b'
+  CANDIDATE_BUILD_INFO_SHA256: 'c3fe914e38b4a4ee7ee3da7f15d74f604459aaacb68e89c0555601ab2204815a'
 jobs:
   measure:
-    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-combined-c81fda4-20261125' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
+    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-combined-00b0f6e-20261129' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
     runs-on: windows-latest
     timeout-minutes: 50
     defaults:
