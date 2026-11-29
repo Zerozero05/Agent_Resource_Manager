@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { filterLibraryDomain, queryLibrary, paginateLibrary, needsAttention, libraryCounts, githubFolderUrl, displayStatus, statusExplanation, comparisonScope, selectionForDrag, rangeSelection, libraryStatusOptions, statusFilterLabel, LIBRARY_STATUS_GROUPS, type LibraryItem } from '../src/library.ts';
-import { libraryMode, cardNavigationIndex } from '../src/library.ts';
+import { libraryMode, cardNavigationIndex, createLibrarySearch } from '../src/library.ts';
 
 test('cards preference reads are compatible and actual grid columns govern keyboard navigation', () => {
   for (const mode of ['list','details','cards'] as const) assert.equal(libraryMode(mode), mode);
@@ -55,6 +55,21 @@ test('comparison explanation qualifies partial runtime, independent times, extra
   assert(statusExplanation({...skill,status:'local_extra'}).includes('尚不等于待上传修改'));
   assert(statusExplanation({...skill,status:'docs_updated'}).includes('运行比较内容一致'));
 });
+test('a page of check tooltips reuses displayed seconds and preserves independent local and remote observations', t => {
+  const local = '2042-02-03T23:59:59';
+  const remote = '2042-02-04T00:00:00';
+  const expected = (stamp: string) => new Date(stamp).toLocaleString('zh-CN', {hour12:false});
+  const line = `最近远端检查：${expected(remote + 'Z')}；最近本地检查：${expected(local + 'Z')}。`;
+  const formatter = t.mock.method(Date.prototype, 'toLocaleString');
+  for (let i = 0; i < 20; i++) {
+    const fraction = String(i + 100);
+    const skill = {id: String(i), name: '演算', lastLocalCheckedAt: `${local}.${fraction}Z`, lastRemoteCheckedAt: `${remote}.${fraction}Z`};
+    assert(statusExplanation(skill).includes(line));
+  }
+  assert.equal(formatter.mock.callCount(), 2);
+  assert(statusExplanation({id:'old', name:'旧记录', lastLocalCheckedAt:'invalid'}).includes('最近远端检查：未知；最近本地检查：未知。'));
+});
+
 test('favorites are an independent view composed with category metadata, source and query', () => {
   const items:LibraryItem[]=[{id:'a',name:'paper',categoryId:'research',favorite:true,sourceId:'repo'},{id:'b',name:'tool',categoryId:'tools',favorite:true},{id:'c',name:'paper2',categoryId:'research'}];
   const before=structuredClone(items);
@@ -261,6 +276,34 @@ test('zero-result selections remain visible without permanently offering unavail
   assert.deepEqual(libraryStatusOptions([],{statusFilter:'local_extra'}).map(option => [option.value,option.count]),[['all',0],['local_extra',0]]);
   const options = libraryStatusOptions([{id:'one',name:'one',status:'local_only'}]);
   assert.deepEqual(options.map(option => option.value),['all','local_only']);
+});
+
+test('a displayed snapshot indexes text only for searched records and refreshes aliases, notes and paths', () => {
+  let noteReads = 0;
+  const first = {
+    id: 'one', name: 'source-id', displayName: '旧标题', alias: 'ＰＤＦ', categoryId: 'research',
+    get notes() { noteReads++; return '方程模型'; }, description: 'ODE 说明', repo: 'owner/paper',
+    sourceId: 'origin', localPath: 'D:/目录', remotePath: 'packages/paper', readOnly: true,
+  };
+  const second = {id:'two', name:'other', categoryId:'tools', get notes() { noteReads++; return '别处'; }};
+  const rows = [first, second];
+  const search = createLibrarySearch(rows);
+  assert.equal(search({ query: '　 ' }), rows);
+  assert.deepEqual(search({ sourceFilter:'local', categoryFilter:'research' }), [first]);
+  assert.equal(noteReads, 0);
+  for (const query of ['pdf 方程', 'ＰＤＦ D:/目录', '旧标题 OWNER', 'source-id packages/paper ODE 只读']) {
+    assert.deepEqual(search({query, categoryFilter:'research'}), [first]);
+  }
+  assert.equal(noteReads, 1);
+  assert.deepEqual(search({query:'别处'}), [second]);
+  assert.equal(noteReads, 2);
+  const replacement = { ...first, alias:'另一名称', notes:'新记录', localPath:'E:/新目录' };
+  const updated = createLibrarySearch([replacement, second]);
+  assert.deepEqual(updated({query:'ＰＤＦ 方程'}), []);
+  assert.deepEqual(updated({query:'另一名称 新记录 E:/新目录'}), [replacement]);
+  replacement.notes = '原地修改';
+  assert.deepEqual(queryLibrary([replacement], {query:'原地修改'}), [replacement]);
+  assert.deepEqual(filterLibraryDomain([replacement], {query:'新记录'}), []);
 });
 
 test('status counts do not read names to sort unsearched Skill records', () => {

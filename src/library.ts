@@ -57,9 +57,22 @@ export function statusFilterLabel(value: LibraryStatusFilter): string {
   return value === 'all' ? '全部状态' : value === 'attention' ? '需要关注' : isStatusGroup(value) ? groups[value].label : Object.hasOwn(statuses,value) ? statuses[value].detail : '状态未知';
 }
 export function comparisonScope(skill: LibraryItem): string[] { return [...(skill.comparisonScope || [])]; }
+const checkTimeLabels = new Map<string, string>();
+function checkTimeLabel(value?: string | null): string {
+  if (!value) return '未知';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '未知';
+  // Local date, second and time zone are sufficient for this label, even after a system zone change.
+  const key = date.toString();
+  const known = checkTimeLabels.get(key);
+  if (known !== undefined) return known;
+  const label = date.toLocaleString('zh-CN', {hour12:false});
+  if (checkTimeLabels.size >= 64) checkTimeLabels.clear();
+  checkTimeLabels.set(key, label);
+  return label;
+}
 export function statusExplanation(skill: LibraryItem): string {
   const status = displayStatus(skill), scope = skill.comparisonScope;
-  const time = (value?: string|null) => {const date = value ? new Date(value) : null;return date && !Number.isNaN(date.valueOf()) ? date.toLocaleString('zh-CN',{hour12:false}) : '未知';};
   const meaning: Record<string,string> = {
     synced:'最近比较时，已核对范围内的文件内容一致；不代表整个目录或GitHub此刻的最新内容完全相同。',
     local_extra:'存在比较范围外的本地文件，需核对是否纳入运行清单；这些文件尚不等于待上传修改。',
@@ -78,7 +91,7 @@ export function statusExplanation(skill: LibraryItem): string {
     scope?.length ? `比较范围：${scope.length} 个文件（${scope.join('、')}）。` : '比较文件范围尚未记录。',
     `运行清单：${skill.runtimeConfirmed ? '已确认' : '待确认，不能据此认定完整运行包一致'}。`,
     `比较基准：${skill.baselineCommit ? '已核实' : '未知'}；历史安装提交：${skill.installedCommit ? '已记录' : '未知'}。`,
-    `最近远端检查：${time(skill.lastRemoteCheckedAt)}；最近本地检查：${time(skill.lastLocalCheckedAt)}。`,
+    `最近远端检查：${checkTimeLabel(skill.lastRemoteCheckedAt)}；最近本地检查：${checkTimeLabel(skill.lastLocalCheckedAt)}。`,
     skill.untrackedFiles?.length ? `另有 ${skill.untrackedFiles.length} 个本地文件未纳入运行清单。` : '',
     skill.comparisonNote || '',
   ].filter(Boolean).join('\n');
@@ -114,7 +127,7 @@ function needsAttentionForStatus(skill: LibraryItem, status?: string): boolean {
   const runtimeAttention = skill.runtimeIssues === undefined ? skill.runtimeWarnings?.length : runtimeAttentionCount(skill.runtimeIssues);
   return Boolean(skill.associationPending || skill.localNotice || skill.untrackedFiles?.length || runtimeAttention || runtimeAuditNeedsAttention(skill) || attention.has(status ?? skillStatusKey(skill)));
 }
-function matchesLibrary(options: LibraryQuery) {
+function matchesLibrary(options: LibraryQuery, searchText?: WeakMap<LibraryItem, string>) {
   const terms = normalize(options.query || '').trim().split(/\s+/).filter(Boolean);
   const source = options.sourceFilter || 'all', status = options.statusFilter || 'all';
   return (skill: LibraryItem) => {
@@ -123,13 +136,23 @@ function matchesLibrary(options: LibraryQuery) {
     if (status === 'attention' && !needsAttention(skill)) return false;
     if (status !== 'all' && status !== 'attention' && (isStatusGroup(status) ? displayStatus(skill).group !== status : displayStatus(skill).key !== status)) return false;
     if (!terms.length) return true;
-    const searchable = normalize([skill.name, skill.displayName, skill.alias, skill.notes, skill.description, skill.repo, skill.localPath, skill.remotePath, skill.readOnly ? '只读' : ''].filter(Boolean).join(' '));
+    let searchable = searchText?.get(skill);
+    if (searchable === undefined) {
+      searchable = normalize([skill.name, skill.displayName, skill.alias, skill.notes, skill.description, skill.repo, skill.localPath, skill.remotePath, skill.readOnly ? '只读' : ''].filter(Boolean).join(' '));
+      searchText?.set(skill, searchable);
+    }
     return terms.every(term => searchable.includes(term));
   };
 }
-export function filterLibraryDomain<T extends LibraryItem>(items: readonly T[], { query, sourceFilter, categoryFilter }: Pick<LibraryQuery, 'query' | 'sourceFilter' | 'categoryFilter'>): readonly T[] {
+type LibraryDomainFilters = Pick<LibraryQuery, 'query' | 'sourceFilter' | 'categoryFilter'>;
+export function filterLibraryDomain<T extends LibraryItem>(items: readonly T[], { query, sourceFilter, categoryFilter }: LibraryDomainFilters, searchText?: WeakMap<LibraryItem, string>): readonly T[] {
   if (!query?.trim() && (!sourceFilter || sourceFilter === 'all') && (!categoryFilter || categoryFilter === 'all')) return items;
-  return items.filter(matchesLibrary({ query, sourceFilter, categoryFilter }));
+  return items.filter(matchesLibrary({ query, sourceFilter, categoryFilter }, searchText));
+}
+/** The library pane replaces this search when either its records or their annotations change. */
+export function createLibrarySearch<T extends LibraryItem>(items: readonly T[]) {
+  const searchText = new WeakMap<LibraryItem, string>();
+  return (filters: LibraryDomainFilters) => filterLibraryDomain(items, filters, searchText);
 }
 export function queryLibrary<T extends LibraryItem>(items: readonly T[], options: LibraryQuery = {}): T[] {
   return items.filter(matchesLibrary(options)).sort((a, b) => {
