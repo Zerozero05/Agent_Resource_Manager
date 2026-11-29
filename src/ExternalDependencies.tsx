@@ -8,8 +8,8 @@ import { clusterExportReferences, exportInclusionLabel, resourceForReference, ty
 import { exportResourceState, exportSourceLabel, filterExportResources, resourcePathParts } from './export-selection';
 import { FileResourceRow } from './FileResourceRow';
 import { ExportResourceRow } from './ExportSelection';
-import { runtimeIssuesForReference } from './runtime-presentation';
-import { runtimeAttentionCount, type RuntimeIssue } from './runtime';
+import { runtimeIssuesForReference, sameRuntimeReference } from './runtime-presentation';
+import { runtimeIssueNeedsAttention, type RuntimeIssue } from './runtime';
 import { revealNearest } from './appearance';
 
 export type ExternalRole = 'required' | 'optional' | 'environment' | 'history';
@@ -75,7 +75,11 @@ export function ExternalDependencies({ items, selectedIds, onSelectionChange, on
   const draftCallback = useRef(onDraftChange); draftCallback.current = onDraftChange;
   useEffect(() => { draftCallback.current?.({ query, filter, managed, batchRole, mappings, managementMode }); }, [query, filter, managed, batchRole, mappings, managementMode]);
   const anchor = useRef<string | null>(null), rowRefs = useRef(new Map<string, HTMLDivElement>());
-  function issueCountFor(item: ExternalDependency) { return referencePresentationIssues(item, inventory.find(file => file.path === presentation.fileByReference.get(item.id)), identity).length + Number(!!rowErrors[item.id]) + Number(runtimeAttentionCount(runtimeIssuesForReference(runtimeIssues, item)) > 0); }
+  function issueCountFor(item: ExternalDependency) {
+    const issues = referencePresentationIssues(item, inventory.find(file => file.path === presentation.fileByReference.get(item.id)), identity);
+    const scanAttention = runtimeIssues.some(issue => runtimeIssueNeedsAttention(issue) && sameRuntimeReference(issue, item));
+    return issues.length + Number(!!rowErrors[item.id]) + Number(scanAttention);
+  }
   const filtered = useMemo(() => items.filter(item => `${item.target} ${item.source} ${item.canonicalPath || ''} ${item.remote?.repositoryPath || ''}`.toLowerCase().includes(query.toLowerCase()) && (filter === 'all' || (filter === 'problems' ? issueCountFor(item) > 0 : filter === 'github' ? item.remote?.status === 'available' : item.required))), [items, query, filter, rowErrors, presentation, inventory, identity, runtimeIssues]);
   const chosen = items.filter(item => managed.includes(item.id));
   useEffect(() => {

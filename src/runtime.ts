@@ -16,10 +16,16 @@ export function uniqueRuntimeIssues(issues: RuntimeIssue[]) {
   });
 }
 
+export function runtimeIssueNeedsAttention(issue: RuntimeIssue): boolean {
+  return issue.severity !== 'info' && (issue.category === 'package_required' || issue.category === 'uncertain');
+}
+
+export function hasRuntimeAttention(issues?: readonly RuntimeIssue[] | null): boolean {
+  return Boolean(issues && issues.some(runtimeIssueNeedsAttention));
+}
+
 export function runtimeAttentionCount(issues?: RuntimeIssue[]) {
-  return uniqueRuntimeIssues(issues || []).filter(issue =>
-    issue.severity !== 'info' && (issue.category === 'package_required' || issue.category === 'uncertain')
-  ).length;
+  return uniqueRuntimeIssues(issues || []).filter(runtimeIssueNeedsAttention).length;
 }
 
 export function requiredExportPaths(result: { exportRequiredFiles?: string[]; requiredFiles?: string[]; files: { path: string }[] }) {

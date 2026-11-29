@@ -1,7 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { filterLibraryDomain, queryLibrary, paginateLibrary, needsAttention, libraryCounts, githubFolderUrl, displayStatus, statusExplanation, comparisonScope, selectionForDrag, rangeSelection, libraryStatusOptions, statusFilterLabel, LIBRARY_STATUS_GROUPS, type LibraryItem } from '../src/library.ts';
-import { libraryMode, cardNavigationIndex, createLibrarySearch } from '../src/library.ts';
+import { libraryMode, cardNavigationIndex, createLibrarySearch, libraryNavigationCounts } from '../src/library.ts';
+import type { RuntimeIssue } from '../src/runtime.ts';
+
+test('navigation totals match category filters and stop at the first actionable issue across 1000 skills', () => {
+  let severityReads = 0, detailReads = 0;
+  const issue: RuntimeIssue = {
+    category: 'uncertain', get severity() { severityReads++; return 'warning' as const; },
+    source: 'SKILL.md', target: 'file', get reason() { detailReads++; return 'review'; },
+  };
+  const items: LibraryItem[] = Array.from({ length: 1000 }, (_, index) => ({
+    id: String(index), name: String(index), favorite: index % 5 === 0,
+    categoryId: [null, 'research', 'favorites', 'all'][index % 4],
+    runtimeIssues: index % 4 === 0 ? [issue, issue] : index % 4 === 1 ? undefined : [],
+    runtimeWarnings: ['legacy warning'], status: 'synced',
+  }));
+  const { attentionCount, categories } = libraryNavigationCounts(items);
+  assert.equal(attentionCount, 500);
+  assert.equal(severityReads, 250);
+  assert.equal(detailReads, 0);
+  assert.equal(categories.get('all'), 1000);
+  assert.equal(categories.get('favorites'), 200);
+  assert.equal(categories.get('uncategorized'), 250);
+  assert.equal(categories.get('research'), 250);
+  assert.equal(categories.get('removed') ?? 0, 0);
+  const attention = libraryStatusOptions(items).find(option => option.value === 'attention');
+  assert.equal(attention?.count, attentionCount);
+  assert.equal(severityReads, 500);
+  assert.equal(detailReads, 0);
+});
 
 test('cards preference reads are compatible and actual grid columns govern keyboard navigation', () => {
   for (const mode of ['list','details','cards'] as const) assert.equal(libraryMode(mode), mode);

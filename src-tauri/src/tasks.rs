@@ -55,10 +55,12 @@ type ProgressSink = Arc<dyn Fn(&str, Option<usize>, Option<usize>) + Send + Sync
 struct TaskResult {
     bytes: Vec<u8>,
     compressed: bool,
+    check_changed: bool,
 }
 
 impl TaskResult {
     fn new(value: &Value) -> Self {
+        let check_changed = value["checkSummary"]["changed"] == true;
         let bytes = serde_json::to_vec(value).expect("serializable task result");
         if bytes.len() >= LARGE_TASK_RESULT_BYTES {
             let mut encoder =
@@ -71,6 +73,7 @@ impl TaskResult {
                         return Self {
                             bytes: packed,
                             compressed: true,
+                            check_changed,
                         };
                     }
                 }
@@ -79,6 +82,7 @@ impl TaskResult {
         Self {
             bytes,
             compressed: false,
+            check_changed,
         }
     }
 
@@ -563,47 +567,54 @@ impl TaskSystem {
                 return;
             };
             if let Some(id) = after {
-                let _ = service.wait(&id);
+                let _ = service.wait_result(&id);
             }
-            if let Ok(snapshot) = service.snapshot() {
-                if snapshot["checkMode"] != "auto" || snapshot["startup"]["basicMode"] == true {
+            // Release the manager lock before running any inventory or matching tasks.
+            let (generation, candidates) = {
+                let Ok(manager) = service.manager.lock() else {
+                    return;
+                };
+                if manager.basic_mode || manager.state.check_mode != "auto" {
                     return;
                 }
-                let generation = snapshot["checkGeneration"].clone();
-                for skill in snapshot["skills"].as_array().into_iter().flatten() {
-                    if selected
-                        .as_ref()
-                        .is_some_and(|ids| !ids.contains(&skill["id"]))
-                    {
-                        continue;
-                    }
-                    if service.closing.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    if skill["localPath"].is_string()
-                        && skill["repo"].is_string()
-                        && skill["sourceId"].is_string()
-                        && skill["readOnly"] != true
-                    {
-                        let Some(commit) = skill["commit"].as_str().filter(|v| v.len() == 40)
-                        else {
-                            continue;
-                        };
-                        let inventory=service.start(json!({"action":"get_external_dependencies","skillId":skill["id"],"remoteCommit":commit,"automatic":true,"checkGeneration":generation}),Some("正在核对外部文件来源"),None,false,false,crate::dispatch);
-                        let Ok(inventory) = inventory else {
-                            continue;
-                        };
-                        let Some(id) = inventory["id"].as_str() else {
-                            continue;
-                        };
-                        let report = service.wait(id);
-                        service.release_compat(id);
-                        if let Ok(report) = report {
-                            let items:Vec<_>=report["items"].as_array().into_iter().flatten().filter(|item|!matches!(item["referenceKind"].as_str(),Some("command"|"skill_alias"))).map(|item|json!({"id":item["id"],"expectedFingerprint":item["referenceFingerprint"]})).collect();
-                            if !items.is_empty() {
-                                let _=service.background(json!({"action":"batch_external_dependencies","operation":"auto_match","skillId":skill["id"],"remoteCommit":commit,"items":items,"automatic":true,"checkGeneration":generation}),"正在匹配外部文件来源",crate::dispatch);
-                            }
+                let candidates: Vec<_> = manager
+                    .state
+                    .skills
+                    .iter()
+                    .filter_map(|skill| {
+                        if !skill["localPath"].is_string()
+                            || !skill["repo"].is_string()
+                            || !skill["sourceId"].is_string()
+                            || skill["readOnly"] == true
+                            || selected
+                                .as_ref()
+                                .is_some_and(|ids| !ids.contains(&skill["id"]))
+                        {
+                            return None;
                         }
+                        let commit = skill["commit"].as_str().filter(|value| value.len() == 40)?;
+                        Some((skill["id"].clone(), commit.to_owned()))
+                    })
+                    .collect();
+                (manager.state.check_generation, candidates)
+            };
+            for (skill_id, commit) in candidates {
+                if service.closing.load(Ordering::Relaxed) {
+                    break;
+                }
+                let inventory=service.start(json!({"action":"get_external_dependencies","skillId":skill_id,"remoteCommit":commit,"automatic":true,"checkGeneration":generation}),Some("正在核对外部文件来源"),None,false,false,crate::dispatch);
+                let Ok(inventory) = inventory else {
+                    continue;
+                };
+                let Some(id) = inventory["id"].as_str() else {
+                    continue;
+                };
+                let report = service.wait(id);
+                service.release_compat(id);
+                if let Ok(report) = report {
+                    let items:Vec<_>=report["items"].as_array().into_iter().flatten().filter(|item|!matches!(item["referenceKind"].as_str(),Some("command"|"skill_alias"))).map(|item|json!({"id":item["id"],"expectedFingerprint":item["referenceFingerprint"]})).collect();
+                    if !items.is_empty() {
+                        let _=service.background(json!({"action":"batch_external_dependencies","operation":"auto_match","skillId":skill_id,"remoteCommit":commit,"items":items,"automatic":true,"checkGeneration":generation}),"正在匹配外部文件来源",crate::dispatch);
                     }
                 }
             }
@@ -744,8 +755,8 @@ impl TaskSystem {
         let service = self.clone();
         std::thread::spawn(move || {
             let changed = service
-                .wait(&id)
-                .is_ok_and(|value| value["checkSummary"]["changed"] == true);
+                .wait_result(&id)
+                .is_ok_and(|result| result.check_changed);
             service.release_compat(&id);
             if changed {
                 let _ = service.match_external_background_for(None, selected);
@@ -1588,6 +1599,9 @@ impl TaskSystem {
     }
 
     fn wait(&self, id: &str) -> Result<Value, String> {
+        self.wait_result(id)?.read()
+    }
+    fn wait_result(&self, id: &str) -> Result<Arc<TaskResult>, String> {
         let completion = self
             .jobs
             .lock()
@@ -1606,9 +1620,7 @@ impl TaskSystem {
                 .wait(value)
                 .map_err(|_| "Task completion wait failed")?;
         }
-        let result = value.as_ref().expect("completed task").clone();
-        drop(value);
-        result?.read()
+        value.as_ref().expect("completed task").clone()
     }
     fn release_compat(&self, id: &str) {
         let mut jobs = self.jobs.lock().expect("task registry lock");
@@ -2718,11 +2730,32 @@ fn merge_records(
     kind: &str,
     action: &str,
 ) -> Result<Vec<Value>, String> {
+    // A routine refresh keeps membership and order. Match those rows by index
+    // only when the IDs are unique; legacy and concurrently edited lists use
+    // the existing first-match and conflict rules below.
+    let same_rows = before.len() == after.len() && before.len() == current.len() && {
+        let mut ids = HashSet::with_capacity(before.len());
+        before
+            .iter()
+            .zip(after)
+            .zip(current)
+            .all(|((old, next), live)| {
+                old["id"].as_str().is_some_and(|id| {
+                    !id.is_empty() && next["id"] == id && live["id"] == id && ids.insert(id)
+                })
+            })
+    };
     let mut merged = current.to_vec();
-    for prior in before {
+    for (index, prior) in before.iter().enumerate() {
         let id = &prior["id"];
-        let next = after.iter().find(|item| item["id"] == *id);
-        let live = merged.iter().position(|item| item["id"] == *id);
+        let (next, live) = if same_rows {
+            (Some(&after[index]), Some(index))
+        } else {
+            (
+                after.iter().find(|item| item["id"] == *id),
+                merged.iter().position(|item| item["id"] == *id),
+            )
+        };
         match (next, live) {
             (None, Some(index)) => {
                 if merged[index] != *prior {
@@ -2783,6 +2816,9 @@ fn merge_records(
             }
             _ => {}
         }
+    }
+    if same_rows {
+        return Ok(merged);
     }
     for item in after
         .iter()
@@ -4077,6 +4113,7 @@ mod tests {
             .result = Some(Arc::new(TaskResult {
             bytes: vec![1, 2, 3],
             compressed: true,
+            check_changed: false,
         }));
         assert!(service.execute(read.clone(), dispatch).is_err());
         let mut status_only = read;
@@ -4232,6 +4269,7 @@ mod tests {
         let result = Arc::new(TaskResult {
             bytes,
             compressed: true,
+            check_changed: false,
         });
         let mut key = String::with_capacity(80);
         key.push_str("file:D:/私有/目录");
@@ -4406,6 +4444,24 @@ mod tests {
                 Err("snapshot unavailable".into())
             );
             assert_eq!(value, expected);
+        }
+    }
+
+    #[test]
+    fn automatic_check_reads_the_same_change_flag_for_stored_and_compressed_results() {
+        for text_size in [0, LARGE_TASK_RESULT_BYTES * 2] {
+            for (summary, changed) in [
+                (json!({"changed":true}), true),
+                (json!({"changed":false}), false),
+                (json!({}), false),
+                (Value::Null, false),
+            ] {
+                let value = json!({"checkSummary":summary,"notes":"a".repeat(text_size)});
+                let stored = TaskResult::new(&value);
+                assert_eq!(stored.compressed, text_size > 0);
+                assert_eq!(stored.check_changed, changed);
+                assert_eq!(stored.read().unwrap(), value);
+            }
         }
     }
 
@@ -7663,6 +7719,37 @@ mod tests {
             .unwrap();
         assert_eq!(state, before);
         assert!(service.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn ordered_check_merge_matches_reordered_lookup_with_concurrent_edits() {
+        let before: Vec<_> = (0..1000)
+            .map(|i| {
+                json!({
+                    "id":format!("skill-{i}"),"localPath":format!("D:/skills/{i}"),
+                    "favorite":false,"status":"old"
+                })
+            })
+            .collect();
+        let mut after = before.clone();
+        after[400]["status"] = json!("updated");
+        let mut current = before.clone();
+        current[400]["favorite"] = json!(true);
+        let run = |live: &[Value]| merge_records(&before, &after, live, "Skill", "check_now");
+        let ordered = run(&current).unwrap();
+        assert_eq!(ordered[400]["status"], "updated");
+        assert_eq!(ordered[400]["favorite"], true);
+        current.reverse();
+        let mut reordered = run(&current).unwrap();
+        reordered.reverse();
+        assert_eq!(ordered, reordered);
+
+        current.reverse();
+        current[400]["localPath"] = json!("D:/skills/moved");
+        let conflict = run(&current).unwrap_err();
+        current.reverse();
+        assert_eq!(run(&current).unwrap_err(), conflict);
+        assert!(conflict.contains("localPath"));
     }
 
     #[test]

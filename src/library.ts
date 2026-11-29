@@ -1,4 +1,4 @@
-import { runtimeAttentionCount, type RuntimeIssue } from './runtime.ts';
+import { hasRuntimeAttention, runtimeIssueNeedsAttention, type RuntimeIssue } from './runtime.ts';
 
 export type LibraryMode = 'list' | 'details' | 'cards';
 /** Read old/unknown preferences without rewriting the saved value. */
@@ -110,7 +110,28 @@ const names = new Intl.Collator('zh-Hans', { numeric: true, sensitivity: 'base' 
 const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase();
 export function libraryCounts(items: readonly LibraryItem[], sources: readonly { id: string; repo?: string }[]) {
   const repositories = new Set(sources.map(s => s.repo ? s.repo.toLocaleLowerCase() : s.id)).size;
-  return { total: items.length, local: items.filter(s => s.localPath).length, github: items.filter(s => s.sourceId).length, linked: items.filter(s => s.localPath && s.sourceId).length, repositories };
+  let local = 0, github = 0, linked = 0;
+  for (const item of items) {
+    if (item.localPath) local++;
+    if (item.sourceId) github++;
+    if (item.localPath && item.sourceId) linked++;
+  }
+  return { total: items.length, local, github, linked, repositories };
+}
+
+export function libraryNavigationCounts(items: readonly LibraryItem[]) {
+  const categories = new Map<string, number>();
+  let attentionCount = 0, favorites = 0, uncategorized = 0;
+  for (const skill of items) {
+    if (needsAttention(skill)) attentionCount++;
+    if (skill.favorite) favorites++;
+    if (skill.categoryId) categories.set(skill.categoryId, (categories.get(skill.categoryId) ?? 0) + 1);
+    else uncategorized++;
+  }
+  categories.set('all', items.length);
+  categories.set('favorites', favorites);
+  categories.set('uncategorized', uncategorized);
+  return { categories, attentionCount };
 }
 export function githubFolderUrl(source: { repo?: string | null; branch?: string | null; commit?: string | null; remotePath?: string | null }): string | null {
   if (!source.repo || !/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(source.repo)) return null;
@@ -124,7 +145,7 @@ export function needsAttention(skill: LibraryItem): boolean {
   return needsAttentionForStatus(skill);
 }
 function needsAttentionForStatus(skill: LibraryItem, status?: string): boolean {
-  const runtimeAttention = skill.runtimeIssues === undefined ? skill.runtimeWarnings?.length : runtimeAttentionCount(skill.runtimeIssues);
+  const runtimeAttention = skill.runtimeIssues === undefined ? skill.runtimeWarnings?.length : hasRuntimeAttention(skill.runtimeIssues);
   return Boolean(skill.associationPending || skill.localNotice || skill.untrackedFiles?.length || runtimeAttention || runtimeAuditNeedsAttention(skill) || attention.has(status ?? skillStatusKey(skill)));
 }
 function matchesLibrary(options: LibraryQuery, searchText?: WeakMap<LibraryItem, string>) {
@@ -215,7 +236,7 @@ export function changeReason(skill: LibraryItem): string {
   if (status.key === 'both_modified') return '本地与远端均有内容变化，请先比较差异，再决定处理方向。';
   if (status.key === 'local_modified') return '已核对范围内的本地内容有修改，提交前仍需预览并确认。';
   if (status.key === 'remote_updated') return '已核对范围内的远端内容有更新，应用前仍需预览并确认。';
-  const runtime = skill.runtimeIssues === undefined ? skill.runtimeWarnings?.[0] : skill.runtimeIssues.find(issue => issue.severity !== 'info' && (issue.category === 'package_required' || issue.category === 'uncertain'))?.reason;
+  const runtime = skill.runtimeIssues === undefined ? skill.runtimeWarnings?.[0] : skill.runtimeIssues?.find(runtimeIssueNeedsAttention)?.reason;
   return runtime || skill.localNotice || (skill.untrackedFiles?.length ? `另有 ${skill.untrackedFiles.length} 个本地文件未纳入文件范围，原文件继续保留。` : '存在需要核对的信息，请查看具体依据。');
 }
 export type ChangeActionKind = 'open' | 'compare' | 'docs' | 'files' | 'check';

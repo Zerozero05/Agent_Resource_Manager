@@ -521,7 +521,14 @@ pub(crate) fn handle(manager: &mut Manager, request: &Value) -> Result<Option<Va
                 // A discovery-only no-op inherits the current live summary.
                 manager.snapshot()["checkSummary"].clone()
             } else {
-                crate::remote::check(manager, &remote_request)?["checkSummary"].clone()
+                // Registration above commits its own state. A later refresh failure must
+                // keep those discoveries; otherwise the outer baseline is already current.
+                let result = if discovery.changed_ids.is_empty() {
+                    crate::remote::check_with_baseline(manager, &remote_request, &previous)
+                } else {
+                    crate::remote::check(manager, &remote_request)
+                };
+                result?["checkSummary"].clone()
             };
             let mut summary = check.as_object().cloned().unwrap_or_default();
             summary.insert("imported".into(), json!(discovery.imported));

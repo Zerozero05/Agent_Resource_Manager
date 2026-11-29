@@ -16,7 +16,7 @@ mod upload;
 
 use crate::{
     local,
-    model::{now, Manager},
+    model::{now, Manager, State},
     transaction,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -24,6 +24,7 @@ use github::{Api, DocumentSnapshot, Entry, Snapshot, MAX_FILE, MAX_TOTAL};
 use logic::{checked_selection, hash, selected_changes};
 use serde_json::{json, Value};
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
@@ -1236,16 +1237,16 @@ fn auto_associate_selected(
 }
 
 fn save_association_state(m: &mut Manager, previous: crate::model::State) -> Result<Value, String> {
-    save_association_changes(m, previous)?;
+    save_association_changes(m, Cow::Owned(previous))?;
     Ok(m.snapshot())
 }
 
-fn save_association_changes(
+fn save_association_changes<'a>(
     m: &mut Manager,
-    previous: crate::model::State,
-) -> Result<crate::model::State, String> {
+    previous: Cow<'a, State>,
+) -> Result<Cow<'a, State>, String> {
     if let Err(error) = m.save() {
-        m.state = previous;
+        m.state = previous.into_owned();
         return Err(error);
     }
     Ok(previous)
@@ -1308,16 +1309,21 @@ fn auto_associate(m: &mut Manager) -> Result<Value, String> {
 }
 
 fn refresh(m: &mut Manager, req: &Value) -> Result<Value, String> {
-    refresh_and_save(m, req)?;
+    refresh_and_save(m, req, None)?;
     Ok(m.snapshot())
 }
 
-fn refresh_and_save(m: &mut Manager, req: &Value) -> Result<Option<Vec<Value>>, String> {
-    if req["localOnly"] == true {
-        return refresh_local(m, req).map(Some);
-    }
+fn refresh_and_save<'a>(
+    m: &mut Manager,
+    req: &Value,
+    baseline: Option<&'a State>,
+) -> Result<Option<Cow<'a, State>>, String> {
     let selected = m.refresh_selection(req)?;
-    let previous = m.state.clone();
+    let previous = baseline.map_or_else(|| Cow::Owned(m.state.clone()), Cow::Borrowed);
+    if req["localOnly"] == true {
+        refresh_local_records(m, &selected);
+        return save_association_changes(m, previous).map(Some);
+    }
     let automatic = req["automatic"] == true;
     let remote_only = req["remoteOnly"] == true;
     let no_sources = m.state.sources.is_empty();
@@ -1518,11 +1524,16 @@ fn refresh_and_save(m: &mut Manager, req: &Value) -> Result<Option<Vec<Value>>, 
             };
         }
     }
-    if automatic && same_check_state(&m.state, &previous) {
-        m.state = previous;
-        return Ok(None);
+    if automatic {
+        if m.state == *previous {
+            return Ok(None);
+        }
+        if same_check_state(&m.state, &previous) {
+            m.state = previous.into_owned();
+            return Ok(None);
+        }
     }
-    save_association_changes(m, previous).map(|previous| Some(previous.skills))
+    save_association_changes(m, previous).map(Some)
 }
 
 fn check_fingerprint(source: &Value, skills: &[Value]) -> Result<String, String> {
@@ -1573,8 +1584,6 @@ fn preserve_unselected(
 }
 
 fn same_check_state(current: &crate::model::State, previous: &crate::model::State) -> bool {
-    use crate::model::State;
-
     fn observation_time(key: &str) -> bool {
         matches!(
             key,
@@ -1630,9 +1639,22 @@ fn same_check_state(current: &crate::model::State, previous: &crate::model::Stat
 }
 
 pub(crate) fn check(m: &mut Manager, req: &Value) -> Result<Value, String> {
-    let previous_skills = refresh_and_save(m, req)?;
+    let previous = refresh_and_save(m, req, None)?;
+    summarize_check(m, previous.as_deref())
+}
+
+pub(crate) fn check_with_baseline(
+    m: &mut Manager,
+    req: &Value,
+    baseline: &State,
+) -> Result<Value, String> {
+    let previous = refresh_and_save(m, req, Some(baseline))?;
+    summarize_check(m, previous.as_deref())
+}
+
+fn summarize_check(m: &Manager, previous: Option<&State>) -> Result<Value, String> {
     // An unchanged automatic check restores the prior state without saving.
-    let before = previous_skills.as_deref().unwrap_or(&m.state.skills);
+    let before = &previous.unwrap_or(&m.state).skills;
     let associated = m
         .state
         .skills
@@ -1754,9 +1776,7 @@ fn refresh_matches(selected: &Option<BTreeSet<String>>, skill: &Value) -> bool {
         .as_ref()
         .is_none_or(|ids| skill["id"].as_str().is_some_and(|id| ids.contains(id)))
 }
-fn refresh_local(m: &mut Manager, req: &Value) -> Result<Vec<Value>, String> {
-    let selected = m.refresh_selection(req)?;
-    let previous = m.state.clone();
+fn refresh_local_records(m: &mut Manager, selected: &Option<BTreeSet<String>>) {
     let source_errors: BTreeMap<String, Value> = m
         .state
         .sources
@@ -1772,7 +1792,7 @@ fn refresh_local(m: &mut Manager, req: &Value) -> Result<Vec<Value>, String> {
         .state
         .skills
         .iter_mut()
-        .filter(|s| s["localPath"].as_str().is_some() && refresh_matches(&selected, s))
+        .filter(|s| s["localPath"].as_str().is_some() && refresh_matches(selected, s))
     {
         skill["lastLocalChecked"] = json!(now());
         refresh_declared_local_version(skill);
@@ -1853,7 +1873,6 @@ fn refresh_local(m: &mut Manager, req: &Value) -> Result<Vec<Value>, String> {
             }
         }
     }
-    save_association_changes(m, previous).map(|previous| previous.skills)
 }
 fn note_untracked(skill: &mut Value, all: &BTreeMap<String, String>, scope: &[String]) {
     let untracked: Vec<_> = all.keys().filter(|p| !scope.contains(p)).cloned().collect();
@@ -3410,11 +3429,33 @@ mod association_behavior_tests {
         }));
         let previous = m.state.clone();
         let revision = m.snapshot()["stateRevision"].clone();
-        let result = check(&mut m, &json!({"automatic":true,"remoteOnly":true})).unwrap();
+        let result = check_with_baseline(
+            &mut m,
+            &json!({"automatic":true,"remoteOnly":true}),
+            &previous,
+        )
+        .unwrap();
         assert_eq!(result["checkSummary"]["newRemote"], 0);
         assert_eq!(result["checkSummary"]["docsUpdated"], 0);
         assert!(m.state == previous);
         assert_eq!(m.snapshot()["stateRevision"], revision);
+    }
+
+    #[test]
+    fn full_and_local_refresh_share_the_callers_thousand_skill_baseline() {
+        let d = fixture();
+        let mut m = Manager::new(d.path().join("data")).unwrap();
+        m.state.skills = (0..1_000)
+            .map(|id| json!({"id":format!("fixture-{id}"),"status":"remote_only"}))
+            .collect();
+        for local_only in [false, true] {
+            let before = m.state.clone();
+            let result = refresh_and_save(&mut m, &json!({"localOnly":local_only}), Some(&before))
+                .unwrap()
+                .unwrap();
+            assert!(matches!(result, Cow::Borrowed(state) if std::ptr::eq(state, &before)));
+            assert_eq!(m.state.skills.len(), 1_000);
+        }
     }
 
     #[test]
@@ -3428,11 +3469,17 @@ mod association_behavior_tests {
         let revision = m.snapshot()["stateRevision"].clone();
         m.basic_mode = true;
         for local_only in [true, false] {
-            let result = check(&mut m, &json!({"localOnly":local_only}));
+            let result = check_with_baseline(&mut m, &json!({"localOnly":local_only}), &previous);
             assert!(result.unwrap_err().contains("基本模式"));
             assert!(m.state == previous);
             assert_eq!(m.snapshot()["stateRevision"], revision);
         }
+    }
+
+    fn refresh_local(m: &mut Manager, req: &Value) -> Result<(), String> {
+        let mut req = req.clone();
+        req["localOnly"] = json!(true);
+        refresh_and_save(m, &req, None).map(|_| ())
     }
 
     fn fixture() -> tempfile::TempDir {
