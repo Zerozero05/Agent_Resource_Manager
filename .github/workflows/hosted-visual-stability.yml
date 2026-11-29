@@ -4,22 +4,22 @@ permissions:
   contents: read
   actions: read
 env:
-  REFERENCE_BRANCH: 'codex/hosted-visual-references-d008b8f-20261129'
-  REFERENCE_RUN_ID: '46197047268'
-  REFERENCE_COMMIT: '1e69a048bf01ac54d7868941dfd36d9d65bafd17'
-  REFERENCE_REVIEW_ARTIFACT_ID: '15284455859'
-  REFERENCE_ROI_ARTIFACT_ID: '15284207445'
-  REFERENCE_RECEIPT_SHA256: '308bc1210c6aecbfd8b184f1b49e418bc94b1ae291a3c1566d2093d84bde623c'
-  CANDIDATE_ARTIFACT_ID: '15284201327'
-  CANDIDATE_SHA256: '7bc6aedd5eb014a754d7600d550a2e8860f8ff50c1d43d185b1888827a73faea'
-  CANDIDATE_ARCHIVE_SHA256: '3c9022e0a94b1a147f090f3c5ab4f3db556b6e7ca91a208a23346a0e31dba0a4'
-  CANDIDATE_BUILD_INFO_SHA256: '6bede213afcc43cbad886c0c74e484a7201e2497fc354391642026646b368b28'
-  REFERENCE_REVIEW_ARCHIVE_SHA256: 'cb32424dc20809d6225cf3988b257380892ab80feedecb45e1808a7cb9665831'
-  REFERENCE_ROI_ARCHIVE_SHA256: '347ba7813189c9ced7cd290e1b331cec8b943e283ee9d1263b82a1d53240156c'
-  APPROVAL_SHA256: 'd632496a6c8877ba99834cc08dff20e8c5748a92475cb114bacae82fb763d981'
+  REFERENCE_BRANCH: 'codex/hosted-visual-references-00b0f6e-20261129'
+  REFERENCE_RUN_ID: '46259480754'
+  REFERENCE_COMMIT: 'a89c8aa5ee58dd07291aee35e68433683854f62b'
+  REFERENCE_REVIEW_ARTIFACT_ID: '15309119520'
+  REFERENCE_ROI_ARTIFACT_ID: '15309900340'
+  REFERENCE_RECEIPT_SHA256: '9f580d10a02dc94ff0af46567d9f5237222f3207e81d4d5ed5f4d807fa1d782d'
+  CANDIDATE_ARTIFACT_ID: '15309595168'
+  CANDIDATE_SHA256: '12a279baccbaf7e6d319ce160c1a25b1015df83566ce190ec72e9c2d0b567ff1'
+  CANDIDATE_ARCHIVE_SHA256: 'e815da706b709a4fb787f791128da2b4a24eeb96bd6fee945f0fda1845c7893b'
+  CANDIDATE_BUILD_INFO_SHA256: 'c3fe914e38b4a4ee7ee3da7f15d74f604459aaacb68e89c0555601ab2204815a'
+  REFERENCE_REVIEW_ARCHIVE_SHA256: 'a6cf0a33597be115a70e94cf2bb26f02167763b5483dee130029cf58f6f3b97a'
+  REFERENCE_ROI_ARCHIVE_SHA256: '74da1ba05050f89e728df7ad8587c910d75f465b451255b5fa47f5245bd0130f'
+  APPROVAL_SHA256: 'b1269a8a4bdf145ac37b2dd319f31b0dc0ac0250302d22641f96e747a60d0114'
 jobs:
   stability:
-    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-visual-stability-d008b8f-20261129-obstruction' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
+    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-visual-stability-00b0f6e-20261129' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
       - name: Require frozen references and the recorded visual review
         run: |
-          if ($env:REFERENCE_BRANCH -cnotmatch '^codex/hosted-visual-references-d008b8f-20261129$' -or
+          if ($env:REFERENCE_BRANCH -cnotmatch '^codex/hosted-visual-references-00b0f6e-20261129$' -or
               $env:REFERENCE_RUN_ID -cnotmatch '^[0-9]+$' -or
               $env:REFERENCE_COMMIT -cnotmatch '^[0-9a-f]{40}$' -or
               $env:REFERENCE_REVIEW_ARTIFACT_ID -cnotmatch '^[0-9]+$' -or
@@ -46,7 +46,7 @@ jobs:
               $env:APPROVAL_SHA256 -cnotmatch '^[0-9a-f]{64}$') {
             throw 'Pin candidate and reference provenance and complete a review of the rendered screenshots before any retrieval.'
           }
-          $approvalPath = 'outputs/v1-validation/hosted-visual-approval-d008b8f.json'
+          $approvalPath = 'outputs/v1-validation/hosted-visual-approval-00b0f6e.json'
           if (-not (Test-Path -LiteralPath $approvalPath -PathType Leaf)) { throw 'The exact visual review file is required.' }
           $approval = Get-Item -LiteralPath $approvalPath
           if ($approval.PSIsContainer -or ($approval.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
@@ -73,8 +73,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $candidateRun = '46194760966'
-          $candidateCommit = 'd008b8f96fe2f9e83787d15ecfb938d9c813909f'
+          $candidateRun = '46256839097'
+          $candidateCommit = '00b0f6edd107b88693fb9e24d6851868f370d33b'
           $candidateSha = $env:CANDIDATE_SHA256
           $candidateArchiveSha = $env:CANDIDATE_ARCHIVE_SHA256
           function Read-Run([string]$id, [string]$commit, [string]$workflow, [string]$event) {

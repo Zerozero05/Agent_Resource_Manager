@@ -10,8 +10,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-$candidateSource = 'd008b8f96fe2f9e83787d15ecfb938d9c813909f'
-$candidateRun = '46194760966'
+$candidateSource = '00b0f6edd107b88693fb9e24d6851868f370d33b'
+$candidateRun = '46256839097'
 $candidateArtifact = $env:CANDIDATE_ARTIFACT_ID
 $candidateSha256 = $env:CANDIDATE_SHA256
 $candidateBuildInfoSha256 = $env:CANDIDATE_BUILD_INFO_SHA256
