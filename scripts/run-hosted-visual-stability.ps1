@@ -248,7 +248,7 @@ function Run-Measurement([string]$phase, [int]$maxMinutes) {
 
 $phase = Run-Measurement 'navigation-phases' 10
 if ($phase.status -cne 'navigation-diagnostic-recorded' -or $phase.diagnosticOnly -ne $true -or
-    $phase.convergenceClaim -ne $false -or $phase.phaseSamples.Count -ne 42 -or $phase.cycles.Count -ne 6 -or
+    $phase.convergenceClaim -ne $false -or $phase.phaseSamples.Count -ne 66 -or $phase.cycles.Count -ne 6 -or
     $phase.checks.Count -ne 3 -or $phase.samples.Count -ne 6) { throw 'The short diagnostic is incomplete.' }
 $phaseSha = (Get-FileHash -LiteralPath (Join-Path $root 'navigation-phases-result.json') -Algorithm SHA256).Hash.ToLowerInvariant()
 Assert-Digest (Join-Path $measurements 'navigation-phases-result.json') $phaseSha

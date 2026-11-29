@@ -1,4 +1,4 @@
-name: Observe native process memory across six visual navigation cycles
+name: Measure native search, clear, filter, and document transitions
 on: create
 permissions:
   contents: read
@@ -19,7 +19,7 @@ env:
   APPROVAL_SHA256: 'd632496a6c8877ba99834cc08dff20e8c5748a92475cb114bacae82fb763d981'
 jobs:
   stability:
-    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-navigation-phases-d008b8f-20261129' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
+    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-library-phases-d008b8f-20261129' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
     runs-on: windows-latest
     timeout-minutes: 17
     defaults:
@@ -126,7 +126,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Agent_Resource_Manager_navigation_phases_${{ github.run_id }}_${{ github.run_attempt }}
+          name: Agent_Resource_Manager_library_phases_${{ github.run_id }}_${{ github.run_attempt }}
           path: ${{ runner.temp }}/arm-visual-stability-result/
           if-no-files-found: warn
           retention-days: 14

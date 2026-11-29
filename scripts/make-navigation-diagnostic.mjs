@@ -27,8 +27,17 @@ export function makeDiagnostic(source) {
         }
         const waitState = async (name, role) => {
           await waitForFrozenState(visual, ref, name, role);
-          if (!role && currentCycle >= 0 && ['document','homeDocument','documentTab','closed'].includes(name)) await mark(name);
         };`);
+  once('async function cycle(index) { for (const [action, value] of cycleActions(index)) {',
+    'async function cycle(index) { for (const [step, [action, value]] of cycleActions(index).entries()) {');
+  once('        } report.cycles.push({ index, completedAt: new Date().toISOString() }); }', `
+            const stages = ['search-entered','search-cleared','filter-github','filter-all','document-search','document'];
+            if (step < stages.length) await mark(stages[step]);
+            if (step === 4) {
+                await waitState('search-0000');
+                await mark('document-search-repeat');
+            }
+        } report.cycles.push({ index, completedAt: new Date().toISOString() }); }`);
   const start = '            for (let index = 0; index < 2; index++) {';
   const end = "            report.status = 'pilot-operations-completed';";
   const earlier = text.indexOf('        if (pilot) {\n' + start);
@@ -42,6 +51,8 @@ export function makeDiagnostic(source) {
                 currentCycle = i;
                 await waitState('all');
                 await mark('list-before');
+                await waitState('all');
+                await mark('list-noop');
                 if (withCheck[i]) await check();
                 await mark(withCheck[i] ? 'check-observed' : 'list-repeat');
                 await cycle(i);
@@ -54,7 +65,7 @@ export function makeDiagnostic(source) {
             report.terminalCheckStatuses = report.checks.map(c => ({id:c.taskId, status:tasks.find(t=>t.id===c.taskId)?.status}));
             assert.equal(report.checks.length, 3);
             assert.ok(report.terminalCheckStatuses.every(c=>c.status === 'succeeded'));
-            assert.equal(report.phaseSamples.length, withCheck.length * 7);
+            assert.equal(report.phaseSamples.length, withCheck.length * 11);
             report.status = 'navigation-diagnostic-completed';`);
   once("if (pilot && report.status === 'pilot-operations-completed' && report.normalExit && report.runtimeAndSourcesPreserved)\n            report.status = 'pilot-passed';",
     "if (report.status === 'navigation-diagnostic-completed' && report.normalExit && report.managementDataPreserved && report.runtimeAndSourcesPreserved)\n            report.status = 'navigation-diagnostic-recorded';");
