@@ -377,7 +377,7 @@ export default function WorkspaceApp({ startup = { basicMode: false } }: { start
           if (preserveRuntime) {
             const draft = bridge.capture();
             // An explicit focus received during close still controls the restored route.
-            if (staleFocus && pane.kind === 'home') runtime.set(pane.id, { ...draft, view: undefined, activeClient: undefined });
+            if (staleFocus && pane.kind === 'home') runtime.set(pane.id, { ...draft, view: undefined, activeClient: undefined, clientSkillId: undefined });
             else if (staleFocus && pane.kind === 'detail') runtime.set(pane.id, { ...draft, tab: undefined });
             else runtime.set(pane.id, draft);
           }

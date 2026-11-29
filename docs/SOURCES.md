@@ -1,5 +1,10 @@
 # Sources and dependencies
 
+## CC Switch 的列表管理方式 — 2026-11-30
+
+- 参照本机 CC Switch v4.0.40 对应提交 `f19a9d4`。其技能矩阵逐项展示客户端绑定。这里用已有连接记录为每个 Skill 提供一个紧凑入口，多客户端可展开选择。选择后按 Skill 和客户端定位，沿用原有连接预览及手动使用确认。[UnifiedSkillsPanel.tsx](https://github.com/farion1231/cc-switch/blob/f19a9d4f4f08bda03106a7be87c77cbcdf55b019/src/components/skills/UnifiedSkillsPanel.tsx) · [AppMatrix.tsx](https://github.com/farion1231/cc-switch/blob/f19a9d4f4f08bda03106a7be87c77cbcdf55b019/src/components/mcp/AppMatrix.tsx)
+- 参照应用列表在条目上收纳管理操作、按需查看命令的方式。管理器将工具动作、编辑和启停收在“操作”中，沿用现有参数核对与显式执行。场景资格按本项目的规则计算。参考范围为固定版源码的在线阅读，本次实现使用管理器已有组件和依赖。[AppsPage.tsx](https://github.com/farion1231/cc-switch/blob/f19a9d4f4f08bda03106a7be87c77cbcdf55b019/src/components/apps/AppsPage.tsx)
+
 ## 工作台信息层级 — 2026-11-30
 
 - 总览沿用 Linear 设计分析中的细分隔和有限强调色。从统计图标、标题到可点击记录，按阅读顺序安排层次；六组内容延续当前桌面的键盘顺序。[Linear DESIGN.md，fcc7028](https://github.com/VoltAgent/awesome-design-md/blob/fcc70284932276d085f01ef9f83edde90b1258cb/design-md/linear.app/DESIGN.md)

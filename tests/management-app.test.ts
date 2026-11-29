@@ -85,6 +85,7 @@ async function fixture(options: { panes?: number; operation?: boolean; detailSki
   const calls: { action: string; args: unknown }[] = [], accepted: unknown[] = [];
   const opened: { modal: unknown; draft: Record<string, unknown> }[] = [];
   const homeNavigation: unknown[][] = [];
+  const detailNavigation: { id: string; section: string }[] = [];
   const bridges = new Map<string, Omit<SessionBridge, 'capture'> & { capture: () => any }>();
   const listeners = new Map<string, Set<(event: { payload: unknown }) => void>>();
   let inspectActualTask: ((id: string) => Promise<unknown>) | undefined;
@@ -105,7 +106,7 @@ async function fixture(options: { panes?: number; operation?: boolean; detailSki
     tasks: { tasks: [], run, inspect: async () => undefined, cancel: async () => undefined, clear: async () => undefined },
     acceptSnapshot: (value: unknown) => { accepted.push(value); },
     register: (id: string, bridge: any) => { bridges.set(id, bridge); return () => { bridges.delete(id); }; },
-    updateNavigation: () => {}, openDetail: () => {}, openHistory: () => {}, openOperation: (modal: unknown, draft: Record<string, unknown>) => { opened.push({ modal, draft }); }, goHome: (...args: unknown[]) => { homeNavigation.push(args); }, closePane: () => {}, focusPane: () => {}, requestStorageRestart: async () => {},
+    updateNavigation: () => {}, openDetail: (skill: { id: string }, section: string) => { detailNavigation.push({ id: skill.id, section }); }, openHistory: () => {}, openOperation: (modal: unknown, draft: Record<string, unknown>) => { opened.push({ modal, draft }); }, goHome: (...args: unknown[]) => { homeNavigation.push(args); }, closePane: () => {}, focusPane: () => {}, requestStorageRestart: async () => {},
   }));
   function ActualTaskSessions() {
     const tasks = useTasks(); inspectActualTask = tasks.inspect;
@@ -116,7 +117,7 @@ async function fixture(options: { panes?: number; operation?: boolean; detailSki
   const root = createRoot(host); cleanup = () => root.unmount();
   const render = async () => act(async () => root.render(options.actualTasks ? createElement(ActualTaskSessions) : createElement('div', null, ...sessions.map(session => createElement(WorkspaceSessionContext.Provider, { key: session.pane.id, value: session }, createElement(App))))));
   await render();
-  return { calls, accepted, opened, homeNavigation, state, original, bridges, render, emitNative: async (name: string, payload: unknown) => { await act(async () => { for (const listener of listeners.get(name) || []) listener({ payload }); }); }, inspectTask: async (id: string) => { assert(inspectActualTask); await act(async () => { await inspectActualTask!(id); }); }, updateSnapshot: async (next: ReturnType<typeof snapshot>) => {
+  return { calls, accepted, opened, homeNavigation, detailNavigation, state, original, bridges, render, emitNative: async (name: string, payload: unknown) => { await act(async () => { for (const listener of listeners.get(name) || []) listener({ payload }); }); }, inspectTask: async (id: string) => { assert(inspectActualTask); await act(async () => { await inspectActualTask!(id); }); }, updateSnapshot: async (next: ReturnType<typeof snapshot>) => {
     sessions = sessions.map(session => ({ ...session, managerSnapshot: freeze(next) }));
     await render();
   }, updatePaneState: async (next: Record<string, unknown>) => {
@@ -206,10 +207,10 @@ test('Skill list offers management record removal only for one selected record w
 test('local directory errors stay concise in the Skill list while full errors and unrelated error meanings remain available', async () => {
   const current = snapshot(), error = 'Cannot resolve path (D:/synthetic/alpha): 系统找不到指定的路径 (os error 3)';
   const f = await fixture({ state: { ...current, skills: [{ ...current.skills[0], error }, { ...current.skills[1], error: '仓库凭据已过期' }] } });
-  const missing = row(f.pane(), 'alpha').querySelector('.status-detail')!;
+  const missing = button(row(f.pane(), 'alpha'), '本地目录不可用');
   assert.equal(missing.textContent, '本地目录不可用');
   assert(missing.getAttribute('title')!.includes(error));
-  assert.equal(row(f.pane(), 'beta').querySelector('.status-detail')!.textContent, '仓库凭据已过期');
+  assert.equal(button(row(f.pane(), 'beta'), '仓库凭据已过期').textContent, '仓库凭据已过期');
 });
 
 const relocationPreview = () => ({ id: 'relocation-preview', kind: 'localRelocation', skillId: 'alpha', oldPath: 'D:/synthetic/missing', path: 'D:/synthetic/new', name: 'model-research', displayName: 'Model Research', version: '0.2.0', duplicateId: 'duplicate', canApply: true, warnings: ['客户端原有失效入口仍需检查连接。'], retained: ['分类', '收藏', '别名与备注', 'GitHub关联', '安装基准'] });
@@ -370,6 +371,81 @@ test('Skill source rows use entry health and navigate to the chosen client witho
   assert.deepEqual(f.homeNavigation, [['clients', 'claude']]);
   assert.equal(f.calls.length, calls);
   assert.equal(JSON.stringify(f.state), f.original);
+});
+
+for (const mode of ['list', 'cards']) test(`Skill ${mode} opens one client control per skill and scopes management by exact identity`, async () => {
+  const current = snapshot();
+  const state = { ...current, skills: current.skills.map(skill => ({ ...skill, displayName: '重名' })), settings: { ...current.settings, libraryMode: mode }, connections: [
+    { id: 'b-claude', skillId: 'beta', client: 'claude', path: 'D:/client/b', health: 'ready', linked: true },
+    { id: 'a-claude', skillId: 'alpha', client: 'claude', path: 'D:/client/a', health: 'missing', linked: false },
+    { id: 'a-codex', skillId: 'alpha', client: 'codex', path: 'D:/other/a', health: 'ready', linked: false },
+  ] } as unknown as ReturnType<typeof snapshot>;
+  const f = await fixture({ state, draft: { libraryMode: mode } });
+  const skillLink = (id: string) => f.pane().querySelector<HTMLButtonElement>(`[data-skill-id="${id}"] .skill-client-link`)!;
+  const links = f.pane().querySelectorAll('.skill-client-link');
+  assert.equal(links.length, 2); assert.equal(skillLink('beta').getAttribute('aria-haspopup'), null);
+  const multi = skillLink('alpha');
+  assert.equal(multi.textContent, 'Codex+1'); assert.equal(multi.getAttribute('data-attention'), 'true');
+  await act(async () => multi.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })));
+  const menu = document.querySelector('[role="menu"]')!;
+  assert.equal(menu.querySelectorAll('[role="menuitem"]').length, 2);
+  assert.equal(document.activeElement?.textContent, 'Codex · 1 个入口正常');
+  await click(button(menu, 'Claude Code · 1 个入口待处理'));
+  assert.deepEqual([...f.pane().querySelectorAll('[data-client-connection]')].map(row => row.getAttribute('data-client-connection')), ['a-claude']);
+  assert.equal(f.pane().querySelector('[role="tab"][aria-selected="true"]')?.textContent?.startsWith('Claude Code'), true);
+  assert.equal(document.activeElement?.textContent, '查看此客户端的全部连接');
+  await click(button(f.pane(), '查看此客户端的全部连接'));
+  assert.equal(f.pane().querySelectorAll('[data-client-connection]').length, 2);
+  await click(f.pane().querySelector('button.nav-item[aria-label="Skills"]')!);
+  await click(skillLink('beta'));
+  assert.deepEqual([...f.pane().querySelectorAll('[data-client-connection]')].map(row => row.getAttribute('data-client-connection')), ['b-claude']);
+  assert.equal(document.querySelector('[role="menu"]'), null);
+  assert.equal(f.pane().querySelector('.client-selection-tools'), null);
+  await click(f.pane().querySelector('[data-client-connection="b-claude"] input[type="checkbox"]')!);
+  assert(button(f.pane(), '预览断开所选'));
+  await click(button(f.pane(), '清空选择'));
+  assert.equal(f.pane().querySelector('.client-selection-tools'), null);
+  await click(f.pane().querySelector('[data-client-menu="b-claude"]')!);
+  await click(button(f.pane(), '记录我已使用当前内容'));
+  const confirmation = f.pane().querySelector('.client-usage-confirm')!;
+  assert(button(confirmation, '确认已使用当前内容'));
+  await click(button(confirmation, '取消'));
+  assert(!f.calls.some(call => /(?:connect_batch|disconnect|confirm_client_usage|refresh_clients|repair_client)/.test(call.action)));
+  assert.equal(JSON.stringify(f.state), f.original);
+});
+
+for (const mode of ['list', 'cards']) test(`Skill ${mode} action menu retains explicit edit and transfer flows while keeping name navigation and multi-selection`, async () => {
+  const current = snapshot(), skills = [
+    { ...current.skills[0], sourceId: 'repo' }, { ...current.skills[1], sourceId: 'repo', readOnly: true },
+    { id: 'remote', name: 'remote', sourceId: 'repo' }, { id: 'gone', name: 'gone', sourceId: 'repo', remoteMissing: true },
+    { id: 'local', name: 'local', localPath: 'D:/synthetic/local' },
+  ];
+  const state = { ...current, skills, settings: { ...current.settings, libraryMode: mode } };
+  const f = await fixture({ state, draft: { libraryMode: mode }, read: action => action === 'get_files' ? { files: [{ path: 'SKILL.md' }] } : {} });
+  const row = (id: string) => f.pane().querySelector(`[data-skill-id="${id}"]`)!;
+  const trigger = (id: string) => row(id).querySelector<HTMLButtonElement>('.table-action')!;
+  const menu = () => document.querySelector('[role="menu"]')!;
+  const key = async (node: Element, key: string) => act(async () => node.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+  for (const skill of skills) assert.equal(row(skill.id).querySelectorAll('.skill-row-actions button,.library-card-actions button').length, 1);
+  for (const id of ['alpha', 'beta']) await click(row(id).querySelector('input[type="checkbox"]')!);
+  await click(row('beta').querySelector('.skill-name-button,.library-card-name')!);
+  await key(trigger('beta'), 'ArrowUp');
+  assert.equal(document.activeElement?.textContent, '查看详情');
+  assert(button(menu(), '编辑').disabled && button(menu(), '更新').disabled);
+  await key(document.activeElement!, 'Escape');
+  assert.equal(document.activeElement, trigger('beta'));
+  await click(trigger('alpha')); await click(button(menu(), '查看详情'));
+  assert.deepEqual(f.detailNavigation, [{ id: 'beta', section: 'docs' }, { id: 'alpha', section: 'docs' }]);
+  await click(trigger('alpha')); await click(button(menu(), '编辑'));
+  await click(trigger('alpha')); await click(button(menu(), '更新'));
+  await click(trigger('local')); assert.deepEqual([...menu().querySelectorAll('button')].map(b => b.textContent), ['查看详情', '编辑']);
+  await click(trigger('gone')); assert(button(menu(), '下载').disabled);
+  await click(trigger('remote')); assert.deepEqual([...menu().querySelectorAll('button')].map(b => b.textContent), ['查看详情', '下载']);
+  await click(button(menu(), '下载'));
+  assert.deepEqual(f.calls.filter(call => ['open_local', 'preview_update', 'get_files'].includes(call.action)).map(call => [call.action, (call.args as { skillId: string }).skillId]), [['open_local', 'alpha'], ['preview_update', 'alpha'], ['get_files', 'remote']]);
+  assert.equal((f.opened.at(-1)?.modal as { operation: string }).operation, 'install');
+  assert(!f.calls.some(call => /^apply_|^install$/.test(call.action)));
+  assert.deepEqual([...f.bridges.get('home-0')!.capture().checkedSkills], ['alpha', 'beta']);
 });
 
 test('connection task history labels the actual operation and exposes failed or unconfirmed entries', async () => {
@@ -809,6 +885,7 @@ test('actual App retains the tool panel and editor across views, refreshes only 
   await choose(panel.querySelector<HTMLSelectElement>('[aria-label="工具类型"]')!, 'cli');
   await click(panel.querySelector('.resource-name-button')!);
   await click(panel.querySelector('.resource-row-actions button')!);
+  await click(panel.querySelector('.resource-row-management button')!);
   const editorName = panel.querySelector<HTMLInputElement>('.resource-editor input')!;
   await change(editorName, 'Unsaved tool name');
   scroller.scrollTop = 407;
@@ -950,7 +1027,9 @@ test('standalone Skill documentation defers export selection until needed and ke
   assert(await f.bridges.get('home-0')!.flush());
   assert.deepEqual(leaseCalls(), [], 'a read-only detail pane has no export lease to flush');
 
-  await click(button(f.pane(), '导出'));
+  assert.equal(button(f.pane().querySelector('.detail-actions')!, '导出'), undefined);
+  await click(button(f.pane().querySelector('.detail-actions')!, '更多'));
+  await click(button(document.querySelector('[role="menu"][aria-label="Skill 更多操作"]')!, '导出'));
   assert.equal(f.opened.length, 1);
   const exportModal = f.opened[0].modal as { kind: string; skill: { id: string } };
   assert.equal(exportModal.kind, 'export');

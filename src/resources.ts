@@ -35,6 +35,10 @@ export const resourceKinds: Record<ResourceKind, string> = {
   skill: 'Skill', portable: '便携程序', cli: '命令行工具', mcp: 'MCP 服务',
 };
 
+export function resourceInvocationAvailable(resource: Resource): boolean {
+  return resource.enabled && resource.sceneEligible !== false && resource.effectiveEnabled !== false;
+}
+
 export function queryResources(resources: readonly Resource[], query: string, kind: string): Resource[] {
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   return resources.filter(resource => {

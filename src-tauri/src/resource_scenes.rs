@@ -370,6 +370,33 @@ pub(crate) fn apply_local(m: &Manager, v: &Value) -> Result<Option<Value>, Strin
     m.scene_store(request).map(Some)
 }
 
+/// Single-record replies replace the inventory row. Derive scope after the operation,
+/// without persisting it or turning a completed write into a failure on readback.
+pub(crate) fn with_tool_scope(m: &Manager, mut reply: Value) -> Value {
+    let Some(record) = reply.get_mut("resource") else {
+        return reply;
+    };
+    let (Some(id), Some(enabled), Some(_)) = (
+        record["id"].as_str(),
+        record["enabled"].as_bool(),
+        record["managementScope"].as_str(),
+    ) else {
+        return reply;
+    };
+    let endpoint = Endpoint {
+        kind: "tool".into(),
+        id: id.into(),
+    };
+    let (eligible, reason) = match m.scene_store(StoreRequest::Eligibility(endpoint)) {
+        Ok(scope) => (scope["sceneEligible"] == true, scope["sceneReason"].clone()),
+        Err(_) => (false, json!("场景使用资格暂不可读，请刷新工具列表")),
+    };
+    record["sceneEligible"] = json!(eligible);
+    record["sceneReason"] = reason;
+    record["effectiveEnabled"] = json!(enabled && eligible);
+    reply
+}
+
 /// Keep every registered item visible, including those outside the active scene.
 pub(crate) fn decorate(m: &Manager, request: &Value, value: &mut Value) -> Result<(), String> {
     if !matches!(
@@ -504,6 +531,76 @@ mod tests {
             std::fs::read_to_string(dir.path().join("tool/config.json")).unwrap(),
             "preserve"
         );
+    }
+
+    #[test]
+    fn tool_edit_and_enable_receipts_keep_live_scene_scope_out_of_storage() {
+        let (dir, mut m, tool) = setup();
+        let scene = save(&m, None, 0, "Skills only", json!([])).unwrap();
+        let active = activate(&m, scene["scenes"][0]["id"].clone(), &scene["revision"]);
+        let requests = [
+            json!({"action":"resource_update","id":tool,"expectedRevision":1,"changes":{"notes":"saved in original directory"}}),
+            json!({"action":"resource_set_enabled","id":tool,"expectedRevision":2,"enabled":false}),
+            json!({"action":"resource_set_enabled","id":tool,"expectedRevision":3,"enabled":true}),
+        ];
+        for (index, request) in requests.into_iter().enumerate() {
+            let receipt = if index == 1 {
+                crate::dispatch(&mut m, &request).unwrap()
+            } else {
+                crate::dispatch_local(&mut m, &request).unwrap()
+            };
+            let record = &receipt["resource"];
+            assert_eq!(record["sceneEligible"], false);
+            assert_eq!(record["effectiveEnabled"], false);
+            assert_eq!(record["enabled"], index != 1);
+            assert!(record["sceneReason"].as_str().unwrap().contains("当前场景"));
+            let listed = crate::dispatch(&mut m, &json!({"action":"resource_list"})).unwrap();
+            assert_eq!(listed["resources"][0], *record);
+        }
+        let reopened = Manager::new(dir.path().join("state")).unwrap();
+        let stored = reopened
+            .resource_store(crate::resources::StoreRequest::Get(tool.clone()))
+            .unwrap();
+        assert_eq!(stored["revision"], 4);
+        assert_eq!(stored["enabled"], true);
+        assert_eq!(stored["notes"], "saved in original directory");
+        for key in ["sceneEligible", "sceneReason", "effectiveEnabled"] {
+            assert!(stored.get(key).is_none());
+        }
+        activate(&m, Value::Null, &active["revision"]);
+        let result = crate::dispatch_local(&mut m, &json!({"action":"resource_set_enabled","id":tool,"expectedRevision":4,"enabled":false})).unwrap();
+        assert_eq!(result["resource"]["sceneEligible"], true);
+        assert_eq!(result["resource"]["effectiveEnabled"], false);
+        let allowed = crate::dispatch_local(
+            &mut m,
+            &json!({"action":"resource_set_enabled","id":tool,"expectedRevision":5,"enabled":true}),
+        )
+        .unwrap();
+        assert_eq!(allowed["resource"]["effectiveEnabled"], true);
+    }
+
+    #[test]
+    fn unreadable_scene_preserves_tool_write_receipt_and_disables_invocation() {
+        let (dir, mut m, tool) = setup();
+        let scene = save(&m, None, 0, "One", json!([])).unwrap();
+        activate(&m, scene["scenes"][0]["id"].clone(), &scene["revision"]);
+        let db = Connection::open(dir.path().join("state/manager.sqlite3")).unwrap();
+        db.execute("UPDATE resource_scenes SET members='broken'", [])
+            .unwrap();
+        let reply = crate::dispatch_local(&mut m, &json!({"action":"resource_update","id":tool,"expectedRevision":1,"changes":{"notes":"committed once"}})).unwrap();
+        assert_eq!(reply["resource"]["notes"], "committed once");
+        assert_eq!(reply["resource"]["revision"], 2);
+        assert_eq!(reply["resource"]["sceneEligible"], false);
+        assert_eq!(reply["resource"]["effectiveEnabled"], false);
+        assert!(reply["resource"]["sceneReason"]
+            .as_str()
+            .unwrap()
+            .contains("刷新"));
+        let stored = m
+            .resource_store(crate::resources::StoreRequest::Get(tool))
+            .unwrap();
+        assert_eq!(stored["revision"], 2);
+        assert_eq!(stored["notes"], "committed once");
     }
 
     #[test]

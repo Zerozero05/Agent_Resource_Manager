@@ -73,6 +73,11 @@ fn reject_internal_automation(request: &Value) -> Result<(), String> {
 }
 
 fn dispatch(m: &mut Manager, request: &Value) -> Result<Value, String> {
+    let reply = dispatch_request(m, request)?;
+    Ok(resource_scenes::with_tool_scope(m, reply))
+}
+
+fn dispatch_request(m: &mut Manager, request: &Value) -> Result<Value, String> {
     reject_internal_automation(request)?;
     m.ensure_request_allowed(request)?;
     if request["action"] == "get_content_cache_stats" {
@@ -291,6 +296,11 @@ fn dispatch(m: &mut Manager, request: &Value) -> Result<Value, String> {
 // Only the local Tauri window route uses this dispatcher. Agent/MCP callers use
 // dispatch and cannot grant themselves executable definitions through JSON flags.
 fn dispatch_local(m: &mut Manager, request: &Value) -> Result<Value, String> {
+    let reply = dispatch_local_request(m, request)?;
+    Ok(resource_scenes::with_tool_scope(m, reply))
+}
+
+fn dispatch_local_request(m: &mut Manager, request: &Value) -> Result<Value, String> {
     reject_internal_automation(request)?;
     m.ensure_request_allowed(request)?;
     if let Some(value) = resource_relocation::preview_local(m, request)? {
@@ -380,7 +390,7 @@ fn dispatch_local(m: &mut Manager, request: &Value) -> Result<Value, String> {
     if let Some(value) = resource_runtime::configure(m, request)? {
         return Ok(value);
     }
-    dispatch(m, request)
+    dispatch_request(m, request)
 }
 
 #[cfg(test)]

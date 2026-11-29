@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { openPath, openUrl } from '@tauri-apps/plugin-opener';
 import { Box, ChevronDown, ExternalLink, FolderOpen, Plus, RefreshCw, Search, X } from 'lucide-react';
-import { preserveResourceOrder, queryResources, repositoryHref, resourceKinds, type Resource, type ResourceKind } from './resources';
+import { preserveResourceOrder, queryResources, repositoryHref, resourceInvocationAvailable, resourceKinds, type Resource, type ResourceKind } from './resources';
 import { ResourceActions } from './ResourceActions';
 import { InstallResource, RemoveResource } from './ResourceLifecycle';
 import { ResourceRepair } from './ResourceRepair';
@@ -46,6 +46,9 @@ export function ResourcePanel({ action, revision = 0, focusResourceId, focusActi
   const [draft, setDraft] = useState<ResourceEditorFields>(() => initial.current?.editor ? { ...initial.current.editor.fields } : resourceEditorFields());
   const [lastFocusRequest, setLastFocusRequest] = useState(initial.current?.lastFocusRequest ?? null);
   const [activeAction, setActiveAction] = useState<{ resourceId: string; id?: string; revision?: number; request: number } | null>(null);
+  const [actionListId, setActionListId] = useState<string | null>(null);
+  const actionListElementId = useId();
+  const rowActionRequest = useRef(0);
   const alive = useRef(true), generation = useRef(0), writeLock = useRef(false);
   const editorRead = useRef(0);
   const actionRef = useRef(action); actionRef.current = action;
@@ -118,13 +121,22 @@ export function ResourcePanel({ action, revision = 0, focusResourceId, focusActi
     setEditing(null);
   }
   function closeDetail() {
-    pendingDetail.current = null; setSelected(null);
-    if (detailOrigin.current?.isConnected) detailOrigin.current.focus({ preventScroll: true });
+    pendingDetail.current = null; setSelected(null); setActiveAction(null);
+    if (detailOrigin.current?.isConnected) detailOrigin.current.focus();
     detailOrigin.current = null;
   }
   function selectDetail(id: string, origin: HTMLElement) {
     if (selected === id) { closeDetail(); return; }
+    setActiveAction(null);
     detailOrigin.current = origin; pendingDetail.current = id; setSelected(id);
+  }
+  function openRowAction(resource: Resource, actionId: string, origin: HTMLElement) {
+    if (!visible || readOnly || !resourceInvocationAvailable(resource)) return;
+    detailOrigin.current = origin;
+    pendingDetail.current = null;
+    pendingFocus.current = null;
+    setSelected(resource.id);
+    setActiveAction({ resourceId: resource.id, id: actionId, revision: resource.revision, request: --rowActionRequest.current });
   }
   function edit(resource: Resource | 'new', origin: HTMLElement) {
     if (readOnly || !visible) return;
@@ -168,7 +180,7 @@ export function ResourcePanel({ action, revision = 0, focusResourceId, focusActi
       const result = await actionRef.current<{ resource: Resource }>('更新工具启用状态', 'resource_set_enabled', { id: resource.id, expectedRevision: resource.revision, enabled: !resource.enabled });
       if (alive.current) {
         setResources(previous => previous.map(item => item.id === result.resource.id ? result.resource : item));
-        setNotice(result.resource.enabled ? '已启用管理入口。运行能力以验证结果为准。' : '已停用后续管理入口调用，现有任务和原生入口保持。');
+        setNotice(!result.resource.enabled ? '管理入口已停用，现有任务和原生入口保持。' : resourceInvocationAvailable(result.resource) ? '管理入口已启用。' : '管理入口已启用，当前场景仍限制调用。');
       }
     } catch (cause) { if (alive.current) setError(String(cause)); }
     finally { writeLock.current = false; if (alive.current) setBusy(false); }
@@ -233,7 +245,20 @@ export function ResourcePanel({ action, revision = 0, focusResourceId, focusActi
           </div>
           <span className="resource-version" title={resource.version || '尚未登记版本'}>{resource.version || '—'}</span>
           <span className={`resource-state ${resource.enabled ? '' : 'off'}`} title={limitedByScene ? resource.sceneReason || '当前场景未包含此工具' : undefined}>{limitedByScene ? '场景未启用' : resource.enabled ? '管理入口已启用' : '管理入口已停用'}</span>
-          <div className="resource-row-actions"><button className="button" onClick={event => edit(resource, event.currentTarget)} disabled={readOnly || busy}>编辑</button><button className="button" onClick={() => void toggle(resource)} disabled={readOnly || busy}>{resource.enabled ? '停用' : '启用'}</button></div>
+          <div className="resource-row-actions">
+            <button type="button" className="button resource-action-disclosure" aria-expanded={actionListId === resource.id} aria-controls={actionListId === resource.id ? actionListElementId : undefined} aria-label={`${resource.name} 的操作`} onClick={() => setActionListId(current => current === resource.id ? null : resource.id)}>操作<ChevronDown size={14} /></button>
+          </div>
+          {actionListId === resource.id && <div className="resource-row-command-list" id={actionListElementId} role="group" aria-label={`${resource.name} 的操作`} onKeyDown={event => {
+            if (event.key !== 'Escape') return;
+            event.stopPropagation(); setActionListId(null);
+            event.currentTarget.closest('article')?.querySelector<HTMLButtonElement>('.resource-action-disclosure')?.focus();
+          }}>
+            {resource.actions.map(entry => <button key={entry.id} className="button" disabled={readOnly || busy || !resourceInvocationAvailable(resource)} onClick={event => openRowAction(resource, entry.id, event.currentTarget)}>{entry.label}</button>)}
+            <div className="resource-row-management">
+              <button className="button" onClick={event => edit(resource, event.currentTarget)} disabled={readOnly || busy}>编辑</button>
+              <button className="button" onClick={() => void toggle(resource)} disabled={readOnly || busy}>{resource.enabled ? '停用' : '启用'}</button>
+            </div>
+          </div>}
         </article>;
       })}
       {!visibleResources.length && <div className="resource-empty"><Box size={28} /><p>{loading ? '正在读取工具目录…' : resources.length ? '没有匹配的工具' : '登记现有工具，统一查看来源与管理信息'}</p>{resources.length > 0 && <button className="button" onClick={() => { setQuery(''); setKind(''); }}>清除筛选</button>}</div>}

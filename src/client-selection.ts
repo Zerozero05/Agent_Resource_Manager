@@ -33,13 +33,34 @@ export type ClientBatchCompletion = { taskId: string; client: string; results: C
 export const CLIENT_OPTIONS = [{ id: 'codex', name: 'Codex', folder: '~/.agents/skills' }, { id: 'claude', name: 'Claude Code', folder: '~/.claude/skills' }, { id: 'cursor', name: 'Cursor', folder: '~/.cursor/skills' }];
 export const clientSkillName = (skill?: ClientSkill) => skill?.displayName || skill?.name || '已移除的 Skill';
 
+export type SkillClientEntry = { client: string; ready: number; attention: number };
+// An in-place client directory can be healthy without a directory link.
+export const clientEntryReady = (connection: ClientConnection) => connection.health === 'ready';
+const clientOrder = new Map(CLIENT_OPTIONS.map((client, index) => [client.id, index]));
+export function indexSkillClients(connections: readonly ClientConnection[]): Map<string, SkillClientEntry[]> {
+  const index = new Map<string, SkillClientEntry[]>();
+  for (const connection of connections) {
+    let entries = index.get(connection.skillId);
+    if (!entries) { entries = []; index.set(connection.skillId, entries); }
+    let entry = entries.find(item => item.client === connection.client);
+    if (!entry) { entry = { client: connection.client, ready: 0, attention: 0 }; entries.push(entry); }
+    if (clientEntryReady(connection)) entry.ready++;
+    else entry.attention++;
+  }
+  for (const entries of index.values()) {
+    if (entries.length > 1) entries.sort((left, right) =>
+      (clientOrder.get(left.client) ?? CLIENT_OPTIONS.length) - (clientOrder.get(right.client) ?? CLIENT_OPTIONS.length) || left.client.localeCompare(right.client));
+  }
+  return index;
+}
+
 const pathIdentity = (value: string) => {
   const windows = /^(?:[a-z]:[\\/]|\\\\)/i.test(value);
   const normalized = value.replace(/^\\\\\?\\UNC\\/i, '//').replace(/^\\\\\?\\/, '').replaceAll('\\', '/').replace(/\/+$/, '');
   return windows ? normalized.toLocaleLowerCase() : normalized;
 };
 export function sameReadyClientConnection(skill: ClientSkill, connection: ClientConnection, client: string): boolean {
-  return connection.client === client && connection.skillId === skill.id && connection.health === 'ready' && connection.linked !== false
+  return connection.client === client && connection.skillId === skill.id && clientEntryReady(connection) && connection.linked !== false
     && !!skill.localPath && !!connection.target && pathIdentity(skill.localPath) === pathIdentity(connection.target);
 }
 export function clientConnectChoices(skills: readonly ClientSkill[], connections: readonly ClientConnection[], client: string, query = ''): ClientSkill[] {
@@ -47,9 +68,9 @@ export function clientConnectChoices(skills: readonly ClientSkill[], connections
   return skills.filter(skill => skill.localPath && !skill.readOnly && !connections.some(connection => sameReadyClientConnection(skill, connection, client))
     && (!search || `${clientSkillName(skill)} ${skill.name} ${skill.localPath}`.toLocaleLowerCase().includes(search)));
 }
-export function clientConnectionRows(skills: readonly ClientSkill[], connections: readonly ClientConnection[], client: string, query: string, abnormal: boolean): ClientConnection[] {
+export function clientConnectionRows(skills: readonly ClientSkill[], connections: readonly ClientConnection[], client: string, query: string, abnormal: boolean, skillId?: string): ClientConnection[] {
   const search = query.trim().toLocaleLowerCase();
-  return connections.filter(connection => connection.client === client && (!abnormal || connection.health !== 'ready')
+  return connections.filter(connection => connection.client === client && (!skillId || connection.skillId === skillId) && (!abnormal || !clientEntryReady(connection))
     && (!search || `${clientSkillName(skills.find(skill => skill.id === connection.skillId))} ${connection.target} ${connection.path}`.toLocaleLowerCase().includes(search)));
 }
 export function clientSelectionRange(selected: readonly string[], filteredIds: readonly string[], anchorId: string | undefined, targetId: string, checked: boolean, shift: boolean): string[] {

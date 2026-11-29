@@ -26,17 +26,17 @@ test('accent, density and motion choices preview without discarding each other o
   }
   const root = createRoot(host); unmount = () => root.unmount();
   await act(async () => root.render(createElement(Harness)));
-  const button = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent?.includes(label))!;
-  assert.equal(button('鸢尾紫').getAttribute('aria-pressed'), 'true');
-  await act(async () => button('青绿').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
-  assert.equal(button('青绿').getAttribute('aria-pressed'), 'true');
-  assert.equal(button('鸢尾紫').getAttribute('aria-pressed'), 'false');
+  const accent = host.querySelector<HTMLSelectElement>('select[aria-label="强调色"]')!;
+  assert.equal(accent.selectedOptions[0].textContent, '鸢尾紫');
+  assert.deepEqual(Array.from(accent.options, option => option.textContent), ['鸢尾紫', '湖蓝', '青绿', '玫瑰']);
+  await act(async () => { accent.value = 'teal'; accent.dispatchEvent(new dom.window.Event('change', { bubbles: true })); });
+  assert.equal(accent.selectedOptions[0].textContent, '青绿');
   const density = host.querySelector<HTMLSelectElement>('select[aria-label="界面密度"]')!;
   await act(async () => { density.value = 'comfortable'; density.dispatchEvent(new dom.window.Event('change', { bubbles: true })); });
   const motion = host.querySelector<HTMLSelectElement>('select[aria-label="动效"]')!;
   await act(async () => { motion.value = 'none'; motion.dispatchEvent(new dom.window.Event('change', { bubbles: true })); });
   assert.deepEqual(patches, [{ uiAccent: 'teal' }, { uiDensity: 'comfortable' }, { uiMotion: 'none' }]);
-  assert.equal(button('青绿').getAttribute('aria-pressed'), 'true');
+  assert.equal(accent.value, 'teal');
   assert.equal(density.value, 'comfortable');
   assert.equal(motion.value, 'none');
   assert(!host.querySelector('button[type="submit"]'), 'preview controls must not submit settings');

@@ -173,7 +173,7 @@ async function sourceFlow(app, fixture, installed) {
   assert.equal(obsolete.canApply, true); assert.equal(obsolete.previous.repository, fixture.oldRepository); assert.equal(obsolete.next.repository, fixture.newRepository); assert.equal(obsolete.next.asset, null); assert.ok(obsolete.next.repositoryId > 0);
   // A real catalogue edit changes the resource revision while the old preview
   // exists. The source component must discard that preview before confirmation.
-  await invoke(app, '编辑'); await fill(app, '用途备注', note);
+  await invoke(app, `${targetName} 的操作`); await invoke(app, '编辑'); await fill(app, '用途备注', note);
   const edited = await task(app, '保存', 'resource_update', null, '编辑工具信息'); assert.equal(edited.resource.id, id); assert.equal(edited.resource.notes, note);
   assert.ok(edited.resource.revision > obsolete.resourceRevision);
   await wait(() => control(app, '确认保存来源关联'), value => !value, 'source preview discarded after metadata revision');

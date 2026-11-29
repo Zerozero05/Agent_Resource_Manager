@@ -4,14 +4,14 @@ import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import { Play, Square, Plus, X } from 'lucide-react';
 import type { Resource, ResourceActionDefinition, ResourceRun, ResourceRunResult } from './resources';
-import { mergeResourceRuns, sensitiveResourceParameter } from './resources';
+import { mergeResourceRuns, resourceInvocationAvailable, sensitiveResourceParameter } from './resources';
 import { InvocationTemplates } from './InvocationTemplates';
 
 type Action = <T>(label: string, action: string, args: Record<string, unknown>) => Promise<T>;
 const runLabels: Record<string, string> = { running: '运行中', succeeded: '执行成功', failed: '执行失败', stopped: '已停止', idle_released: '闲置后已释放', timed_out: '执行超时', cancelled: '已取消', exited: '已退出' };
 
 export function ResourceActions({ resource, action, onChanged, readOnly = false, focusActionId, focusActionRevision, focusRequest = 0 }: { readOnly?: boolean; resource: Resource; action: Action; onChanged: (resource: Resource) => void; focusActionId?: string; focusActionRevision?: number; focusRequest?: number }) {
-  const invocationAllowed = resource.enabled && resource.sceneEligible !== false && resource.effectiveEnabled !== false;
+  const invocationAllowed = resourceInvocationAvailable(resource);
   const [runs, setRuns] = useState<ResourceRun[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [selectedRevision, setSelectedRevision] = useState<number | null>(null);
@@ -57,7 +57,7 @@ export function ResourceActions({ resource, action, onChanged, readOnly = false,
     let cancelled = false;
     // The parent first focuses the resource detail; keep the action input as the final target.
     queueMicrotask(() => {
-      if (!cancelled) callForm.current?.querySelector<HTMLElement>('input, select, button[type="submit"]')?.focus({ preventScroll: true });
+      if (!cancelled) callForm.current?.querySelector<HTMLElement>('input, select, button[type="submit"]')?.focus();
     });
     return () => { cancelled = true; };
   }, [selected, focusRequest]);

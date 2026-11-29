@@ -73,3 +73,8 @@
 .resource-toolbar-actions{flex:1 0 100%;display:flex;align-items:flex-start;gap:10px;justify-content:space-between;flex-wrap:wrap}
 .resource-toolbar-actions>.saved-views{flex:1 1 16rem;max-width:100%}.resource-toolbar-actions>.saved-views[data-expanded=true]{flex-basis:100%}.resource-toolbar-actions>.button{flex:0 0 auto}
 .resource-name-button{width:100%;min-width:0}.resource-name-button>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.resource-action-disclosure[aria-expanded=true] svg{transform:rotate(180deg)}
+.resource-row-command-list{grid-column:2/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;padding-block:4px}
+.resource-row-command-list .button{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:start}
+.resource-row-management{display:flex;flex-wrap:wrap;gap:8px;margin-inline-start:auto}
+@container resource-panel (max-width:700px){.resource-row-command-list{grid-column:1/-1}}

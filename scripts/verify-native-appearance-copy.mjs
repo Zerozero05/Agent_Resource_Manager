@@ -329,9 +329,8 @@ async function run() {
       report.themeButtonName = themes[0].name;
       report.currentStep = 'preview-eye-theme-and-teal-accent';
       await invoke(app, themes[0].name);
-      await invoke(app, '青绿');
       report.selections = [];
-      for (const [name, option] of [['界面密度', '紧凑（默认）'], ['动效', '关闭动效'], ['基础字号', '20 px']]) {
+      for (const [name, option] of [['强调色', '青绿'], ['界面密度', '紧凑（默认）'], ['动效', '关闭动效'], ['基础字号', '20 px']]) {
         report.currentStep = `preview-${name}`;
         report.selections.push(await select(app, name, option));
       }
@@ -358,7 +357,7 @@ async function run() {
       report.reopenedSettingsNavigation = await settingsGroup(app, '外观');
       for (const [key, value] of Object.entries(targetAppearance)) assert.equal(persisted(fixture).settings[key], value, `The reopened database differs for ${key}.`);
       report.reopenedSelections = [];
-      for (const [name, option] of [['界面密度', '紧凑（默认）'], ['动效', '关闭动效'], ['基础字号', '20 px']]) {
+      for (const [name, option] of [['强调色', '青绿'], ['界面密度', '紧凑（默认）'], ['动效', '关闭动效'], ['基础字号', '20 px']]) {
         report.currentStep = `verify-reopened-${name}`;
         const state = await app.call('comboState', { name });
         assert.ok(state.value === option || state.selected.includes(option), `Native reopened appearance differs for ${name}.`);

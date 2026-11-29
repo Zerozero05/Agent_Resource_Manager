@@ -60,7 +60,7 @@
 .desktop-workspace .skill-table th:nth-child(4) { width: 6.35rem; }
 .desktop-workspace .skill-table th:nth-child(5) { width: 5rem; }
 .desktop-workspace .skill-table td.skill-version-cell { padding-inline: .3rem; }
-.desktop-workspace .skill-table th.actions-column { width: 11.8rem; }
+.desktop-workspace .skill-table th.actions-column { width: 5.25rem; }
 .desktop-workspace .skill-table td.skill-name-cell { padding-inline: 1.8rem .25rem; }
 .desktop-workspace .skill-table td.skill-row-actions { padding-inline: .3rem .6rem; }
 .desktop-workspace .skill-table tbody td {
@@ -109,7 +109,7 @@
   .desktop-workspace .skill-table tbody { display: block; }
   .desktop-workspace .skill-table tbody tr {
     display: grid; align-items: center; gap: .3rem .55rem;
-    grid-template-columns: 1.2rem minmax(0,1fr) 4.5rem 11.5rem;
+    grid-template-columns: 1.2rem minmax(0,1fr) 4.5rem 7rem;
     grid-template-areas: "pick name name status" ". source version actions";
     padding: max(.45rem,calc(var(--row-padding) - 4px)) .65rem;
     border-bottom: 1px solid var(--line); background: var(--surface);

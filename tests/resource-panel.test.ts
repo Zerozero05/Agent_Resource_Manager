@@ -42,6 +42,11 @@ afterEach(async () => { await act(async () => cleanup()); cleanup = () => {}; })
 const click = async (element: Element) => act(async () => { element.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true })); });
 const button = (label: string) => Array.from(host.querySelectorAll('button')).find(item => item.textContent === label)!;
 
+async function openTools(scope: ParentNode = host) {
+  const trigger = scope.querySelector<HTMLButtonElement>('.resource-action-disclosure')!;
+  if (trigger.getAttribute('aria-expanded') !== 'true') await click(trigger);
+}
+
 test('persisted tool removal results reopen as a compact read-only record with fresh consent required', async () => {
   const calls: string[] = [];
   const action = async (_label: string, command: string) => { calls.push(command); return {}; };
@@ -102,7 +107,9 @@ test('same-name installations expose distinct original paths and separate manage
   assert.deepEqual(rows.slice(0, 2).map(row => row.querySelector('.resource-directory')!.getAttribute('title')), [first.rootPath, second.rootPath]);
   assert.deepEqual(rows.map(row => row.querySelector('.resource-state')!.textContent), ['管理入口已启用', '管理入口已停用', '场景未启用']);
   assert.equal(rows[2].querySelector('.resource-state')!.getAttribute('title'), third.sceneReason);
-  assert.equal(rows[2].querySelector('.resource-row-actions button:last-child')!.textContent, '停用');
+  assert.equal(rows[2].querySelector('.resource-row-actions button')!.textContent, '操作');
+  await openTools(rows[2]);
+  assert.equal(rows[2].querySelector('.resource-row-management button:last-child')!.textContent, '停用');
   assert.deepEqual(calls, ['resource_list']);
   const disclosure = rows[1].querySelector<HTMLButtonElement>('.resource-name-button')!;
   assert(disclosure.title.includes(second.rootPath));
@@ -207,6 +214,7 @@ test('basic mode keeps resource information and results readable without offerin
   };
   await act(async () => root().render(createElement(ResourcePanel, { action, readOnly: true })));
   assert.equal(button('登记现有工具').disabled, true);
+  await openTools();
   assert.equal(button('编辑').disabled, true);
   assert.equal(button('停用').disabled, true);
   assert(host.textContent?.includes('基本模式只读'));
@@ -284,7 +292,7 @@ test('conflicting edits keep the draft and submit the original revision', async 
     sent = args; throw new Error('信息已变化，请重新核对');
   };
   await act(async () => root().render(createElement(ResourcePanel, { action })));
-  await click(button('编辑'));
+  await openTools(); await click(button('编辑'));
   await change(host.querySelector('form input')!, '本地未保存的名称');
   await act(async () => { host.querySelector('form')!.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })); });
   assert.equal(sent.expectedRevision, 4);
@@ -301,6 +309,7 @@ test('simultaneous toggle clicks submit once and distinguish disable from stop',
     return new Promise(resolve => { finish = resolve; });
   };
   await act(async () => root().render(createElement(ResourcePanel, { action })));
+  await openTools();
   const disable = button('停用');
   await act(async () => { disable.click(); disable.click(); });
   assert.equal(writes, 1);
@@ -683,6 +692,26 @@ function commandFixture(resource = { ...item('one'), actions: [definition] }) {
   } };
 }
 
+test('a single row control reveals management and registered actions, selecting an action only opens its parameter form', async () => {
+  const fixture = commandFixture();
+  await fixture.render({ focusResourceId: undefined });
+  const trigger = host.querySelector<HTMLButtonElement>('.resource-action-disclosure')!;
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(button('编辑'), undefined);
+  await openTools();
+  const registered = button('读取字幕');
+  assert(registered && button('编辑') && button('停用'));
+  await click(registered);
+  const form = host.querySelector<HTMLFormElement>('.resource-call-form')!;
+  assert.equal(document.activeElement, form.querySelector('input'));
+  assert.deepEqual(fixture.calls.map(call => call.command), ['resource_list', 'resource_runtime']);
+  await click(host.querySelector('[aria-label="关闭工具详情"]')!);
+  assert.equal(document.activeElement, registered);
+  await act(async () => { registered.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(document.activeElement, trigger);
+});
+
 test('command action navigation only opens and focuses parameters, then submits the current inputs with its revision', async () => {
   const fixture = commandFixture(); await fixture.render();
   const form = host.querySelector<HTMLFormElement>('.resource-call-form')!;
@@ -1033,7 +1062,7 @@ test('unmounting and remounting restores tool filters, detail, identity order an
   await click(button('two'));
   await change(host.querySelector<HTMLInputElement>('[aria-label="搜索工具"]')!, 'two');
   await select(host.querySelector<HTMLSelectElement>('[aria-label="工具类型"]')!, 'cli');
-  await click(button('编辑'));
+  await openTools(); await click(button('编辑'));
   await change(host.querySelector<HTMLInputElement>('.resource-editor input')!, '未提交的工具名');
   assert.equal(f.draft().editor?.expectedRevision, 4);
   assert.equal(f.draft().editor?.fields.name, '未提交的工具名');
@@ -1054,7 +1083,7 @@ test('unmounting and remounting restores tool filters, detail, identity order an
 
 test('restored edits keep stale fields and revision but refuse saving until explicit replacement from the current catalogue', async () => {
   const f = restoredPanelFixture([item('one')]); await f.render();
-  await click(button('编辑')); await change(host.querySelector<HTMLInputElement>('.resource-editor input')!, '旧版本的未提交草稿');
+  await openTools(); await click(button('编辑')); await change(host.querySelector<HTMLInputElement>('.resource-editor input')!, '旧版本的未提交草稿');
   f.setResources([{ ...item('one'), revision: 5, name: '当前工具名' }]);
   await f.remount();
   assert.equal(host.querySelector<HTMLInputElement>('.resource-editor input')!.value, '旧版本的未提交草稿');
@@ -1100,7 +1129,7 @@ test('restoring a deleted selected tool chooses its neighbor using the saved ord
   const f = restoredPanelFixture(); await f.render();
   await click(button('two'));
   await change(host.querySelector<HTMLInputElement>('[aria-label="搜索工具"]')!, 'two');
-  await click(button('编辑')); await change(host.querySelector<HTMLInputElement>('.resource-editor input')!, '被移除工具的草稿');
+  await openTools(); await click(button('编辑')); await change(host.querySelector<HTMLInputElement>('.resource-editor input')!, '被移除工具的草稿');
   f.setResources([item('three'), item('one')]);
   await f.remount();
   assert.equal(f.draft().selectedId, 'three');
@@ -1136,17 +1165,18 @@ test('a consumed command survives remount without clearing restored filters and 
 
 test('restoring in basic mode preserves the draft but exposes no editable form or write entry', async () => {
   const f = restoredPanelFixture([item('one')]); await f.render();
-  await click(button('编辑')); await change(host.querySelector<HTMLInputElement>('.resource-editor input')!, '只读恢复草稿');
+  await openTools(); await click(button('编辑')); await change(host.querySelector<HTMLInputElement>('.resource-editor input')!, '只读恢复草稿');
   await f.remount({ readOnly: true });
   assert.equal(host.querySelector('.resource-editor'), null);
   assert.equal(f.draft().editor?.fields.name, '只读恢复草稿');
+  await openTools();
   assert.equal(button('编辑').disabled, true);
   assert(f.calls.every(call => call.command === 'resource_list'));
 });
 
 test('a restored editor cannot save before its first current catalogue read has completed', async () => {
   const f = restoredPanelFixture([item('one')]); await f.render();
-  await click(button('编辑')); await change(host.querySelector<HTMLInputElement>('.resource-editor input')!, '等待核对的草稿');
+  await openTools(); await click(button('编辑')); await change(host.querySelector<HTMLInputElement>('.resource-editor input')!, '等待核对的草稿');
   let finish!: (value: unknown) => void;
   const reads: string[] = [];
   const delayedAction = async (_label: string, command: string) => {

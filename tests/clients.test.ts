@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
-import { clientConnectChoices, clientConnectDraft, clientConnectionRows, clientSelectionRange, clientSelectionShortcut, clientUsageText, completedClientBatchDraft, sameReadyClientConnection, selectFilteredClientItems, type ClientConnection, type ClientSkill } from '../src/client-selection.ts';
+import { clientConnectChoices, clientConnectDraft, clientConnectionRows, clientSelectionRange, clientSelectionShortcut, clientUsageText, completedClientBatchDraft, indexSkillClients, sameReadyClientConnection, selectFilteredClientItems, type ClientConnection, type ClientSkill } from '../src/client-selection.ts';
 
 const skills: ClientSkill[] = [{ id: 'one', name: 'one', displayName: '工具一', localPath: 'D:\\Skills\\one' }, { id: 'two', name: 'two', localPath: 'D:/Skills/two' }, { id: 'readonly', name: 'managed', localPath: 'D:/managed', readOnly: true }, { id: 'remote', name: 'remote' }];
 const connection = (patch: Partial<ClientConnection> = {}): ClientConnection => ({ id: 'connection', skillId: 'one', client: 'codex', path: 'D:/fake-home/.agents/skills/one', target: 'D:/Skills/one', health: 'ready', linked: true, ...patch });
@@ -32,6 +32,16 @@ test('client rows search current-client full paths and abnormal state without ch
   assert.deepEqual(clientConnectionRows(skills, rows, 'codex', '', true).map(item => item.id), ['missing']);
   assert.deepEqual(clientConnectionRows(skills, rows, 'codex', '工具一', false).map(item => item.id), ['connection']);
   assert.equal(rows.length, 3);
+});
+
+test('library index groups registered client paths and retains mixed entry health for each exact skill', () => {
+  const rows = [connection({ id: 'legacy', client: 'other-client', health: undefined }), connection({ id: 'broken', health: 'missing' }),
+    connection({ id: 'direct', kind: 'direct', linked: false }), connection({ id: 'different-skill', skillId: 'two', client: 'cursor' })];
+  const index = indexSkillClients(rows);
+  assert.deepEqual(index.get('one'), [{ client: 'codex', ready: 1, attention: 1 }, { client: 'other-client', ready: 0, attention: 1 }]);
+  assert.deepEqual(index.get('two'), [{ client: 'cursor', ready: 1, attention: 0 }]);
+  assert.deepEqual(clientConnectionRows(skills, rows, 'codex', '', true, 'one').map(item => item.id), ['broken']);
+  assert.deepEqual(clientConnectionRows(skills, rows, 'codex', '', false, 'two'), []);
 });
 
 test('runtime drafts and current-content usage labels retain distinct meanings', () => {
