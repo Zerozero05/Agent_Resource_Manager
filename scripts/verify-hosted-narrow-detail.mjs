@@ -8,9 +8,9 @@ import { NativeUiaSession } from './native-uia-client.mjs';
 import { createPerformanceFixture } from './performance-fixture.mjs';
 import { referenceObservationRows, validBox, VisualSession } from './verify-native-visual-stability.mjs';
 
-const source = 'c81fda47073b92938a45da1bfd5afd8b6e8fa4ce';
-const candidateRun = '45459930763';
-const branch = 'codex/hosted-narrow-detail-c81fda4-20261125';
+const source = '00b0f6edd107b88693fb9e24d6851868f370d33b';
+const candidateRun = '46256839097';
+const branch = 'codex/hosted-narrow-detail-00b0f6e-20261129';
 const repository = 'zerozero05/agent_resource_manager';
 const approved = 'D:/03_github_projects/Agent_Management/Agent_Resource_Manager/validation/manager-data';
 const frame = { left: 60, top: 60, width: 960, height: 650, dpi: 96 };
