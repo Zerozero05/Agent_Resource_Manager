@@ -4,7 +4,9 @@ Windows-first desktop manager for local and GitHub Agent Skills and independent 
 
 **开发预览：v0.3.0-dev.1，尚未公开发行。** 在现有 Skill 管理基础上增加工具登记、受管动作、安装包文件预览、分级卸载、配置导入导出、维护窗口、场景和统一快捷入口。资源保持原位，GUI 与本地 MCP 共用后台；现有功能与数据继续保留。[开发预览说明](docs/RELEASE_v0.3.0-dev.1.md)
 
-11 月 30 日的本地试用版更新了设置目录、主题预览、技能列表、变化页和总览。侧栏收放时可在原位打开操作记录。[界面改动](CHANGELOG.md#workspace-layout-20261130) 这版同时保留了全库检查优化，1,000 个合成 Skill、100 个工具的后台检查耗时中位数从 3.03 秒降到 2.35 秒。[后台对照与测量范围](docs/RELEASE_v0.3.0-dev.1.md#local-check-20261130)
+11 月 30 日的 Windows 本地试用包已修正直接双击 EXE 的启动路径。解压后可使用包根的 `启动试用版.cmd`，也可在其他管理器已完全退出时从 `app` 直接打开程序。[便携包入口修正](CHANGELOG.md#portable-preview-path-20261130)
+
+本轮更新了设置目录、主题预览、技能列表、变化页和总览。侧栏收放时可在原位打开操作记录。[界面改动](CHANGELOG.md#workspace-layout-20261130) 这版同时保留了全库检查优化，1,000 个合成 Skill、100 个工具的后台检查耗时中位数从 3.03 秒降到 2.35 秒。[后台对照与测量范围](docs/RELEASE_v0.3.0-dev.1.md#local-check-20261130)
 
 Windows x64 便携包可在独立数据目录中试用。若已有管理器界面运行，先在右上角「？」选择「完全退出管理器」，再打开试用程序。上一候选 `00b0f6e` 的 1,200 次原生交互最长 366.13 ms，12 组均达到约定的有限超时标准，原定 P95 200 ms 均未达到。连续运行 30 分钟后正常退出，尾段内存波动 41.45 MiB，高于 32 MiB 上限。[上一候选 Windows 实测](docs/RELEASE_v0.3.0-dev.1.md#preview-00b0f6e)
 
