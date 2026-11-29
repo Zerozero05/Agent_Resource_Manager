@@ -1,5 +1,21 @@
 # v0.3.0-dev.1
 
+<a id="preview-00b0f6e"></a>
+
+## 搜索时的界面更新（2026-11-29）
+
+`00b0f6e` 在技能数据发生变化时才重建 ID 索引和检索文本。搜索列表和卡片时，省去了当前未打开的详情面板及其菜单。旧版每次输入或清空会重建一次完整 ID 索引并准备两次隐藏详情。在使用 1,000 个合成 Skill 的生产前端中，四次相同操作的新结果均为零。1,008 次新旧检索结果的 ID 和顺序一致。通过实际打开详情核对了说明标题、概览收放和操作按钮。[改动与检索对照](../CHANGELOG.md#skill-search-rendering-20261129)
+
+本地便携 ZIP 的 SHA-256 为 `69aa5862be5933e1485e61168a532727c29ff5282054dfbb6bd15787e4ecee72`，安装包为 `04bfb925958274a6b6813d660c768a3a5649524e3376e14c23c68510fa39dfd7`。两者经解包含相同程序和许可。本地 EXE 已通过后台协议列出 41 个工具并正常退出。使用新便携包时解压到可写目录，打开 `app/agent-resource-manager.exe`，实际数据位于包内的独立 `data` 目录。Windows 需要 Microsoft Edge WebView2 Runtime。
+
+同一源码的云端 Windows 构建通过 787 项前端测试和 980 项 Rust 测试，17 项 Rust 测试按原声明忽略。[Windows 构建](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46256839097)
+
+| 使用情形 | 云端 Windows 实测 |
+| --- | --- |
+| 后台检查、下载和更新 | 共 1,200 次有效操作，12 组 P95 为 218.84–310.98 ms，最长 366.13 ms。全部符合约定的有限超时标准。801 次超过 200 ms，12 组均未达到原定 P95 200 ms，三个窗口正常退出。[分项记录](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46259365819) |
+| 连续运行 | 30 分 10 秒、61 个采样点、66 轮导航、31 次真实检查；正常退出并保留原文件和管理数据。空闲 CPU P95 为 0.128%，尾段内存增长斜率 0.347 MiB/分钟、中位差 3.04 MiB，三项通过。尾段最高与最低相差 41.45 MiB，高于 32 MiB 上限，其中主进程相差 31.18 MiB，渲染进程相差 10.10 MiB。末次测量内存已回落。[持续运行](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46259930991) |
+| 窄窗口与界面显示 | 960 × 650 窗口能完成搜索、打开结果及查看来源。另审阅了含 72 种状态的 210 个指定画面区域，覆盖搜索结果标题与计数、空筛选、打开说明及关闭标签。异缩放实体双屏拖动按用户决定待验。[窄窗口](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46259358221) · [画面对照](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46259480754) |
+
 <a id="preview-20261129"></a>
 
 ## 技能库搜索与后台进度（2026-11-29）
