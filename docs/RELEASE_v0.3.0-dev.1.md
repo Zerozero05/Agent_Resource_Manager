@@ -8,7 +8,13 @@
 
 本地 x64 候选已完成离线构建。独立核对便携 ZIP 内四个文件、内嵌界面、41 个后台工具及正常退出。解包安装候选后，程序与许可文件和便携包逐字节相同。便携 ZIP 的 SHA-256 为 `9019fe2e2f3292b572cb8cfa6742fddb234d70b6b3c0c35fb92bcab9a81c9a56`，安装候选为 `dd18f24653caa6eaad5386e2ffcc4db798a6bbdb72d7ba80fecf96be1dbf74dd`。
 
-上一候选 `98304b5` 的全新安装、升级及卸载记录见下节。1,200 次 Windows 操作与 30 分钟内存结果分别注明实测提交。[本轮 Windows 构建](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46194760966)
+同一源码的云端 Windows 构建通过 785 项前端测试、980 项 Rust 测试，17 项 Rust 测试按原设置忽略。下表使用该次云端构建的程序，数据为 1,000 个 Skill 和 100 个工具。上一个候选 `98304b5` 的首次安装、升级及卸载实测见下节。[Windows 构建](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46194760966)
+
+| 使用情形 | Windows 实测 |
+| --- | --- |
+| 后台检查、下载或更新时搜索、筛选、切换标签、打开说明 | 1,200 次操作均有响应，最长 445.31 ms。12 组 P95 为 285.57–399.46 ms，均满足约定的有限超时标准，均高于原定 200 ms。[三种负载](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46196877721) |
+| 连续运行 | 30 分 12 秒内采样 61 次，完成 66 轮操作和 31 次检查，正常退出并保留受保护数据。空闲 CPU P95 为 0.128%，中位内存增长 7.26 MiB，两项通过。进程树尾段波动 35.24 MiB，高于 32 MiB 上限，增长速度 0.8124 MiB/分钟，高于 0.50 MiB/分钟上限。[持续运行](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46198098856) |
+| 窄窗与界面显示 | 960 × 650 窗口能搜索、打开首条结果和查看详情。另核对了 72 种状态中 210 个选定区域的位置与画面。不同缩放实体双屏间的拖动待有设备时验证，原生动效的逐帧连续性仍待验。[窄窗操作](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46196872289) · [画面对照](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46197047268) |
 
 <a id="preview-20261128"></a>
 
