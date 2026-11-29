@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, ChevronLeft, ChevronRight, CircleAlert, CircleHelp, RefreshCw, Search } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeftRight, ChevronLeft, ChevronRight, CircleAlert, CircleHelp, Clock3, Files, Folder, GitBranch, ListChecks, RefreshCw, Search } from 'lucide-react';
 import { changePrimaryAction, changeReason, changesGroup, changesSummary, displayStatus, paginateLibrary, queryChanges, statusExplanation, statusFilterLabel, type ChangesFilter, type ChangesGroup, type LibraryItem } from './library';
 import './updates-v025.css';
 
@@ -27,6 +27,9 @@ export function ChangesPanel<T extends LibraryItem>({ skills, sourceErrors = [],
   const [query, setQuery] = useState(''), [group, setGroup] = useState<ChangesFilter>('all'), [page, setPage] = useState(1), [pageSize, setPageSize] = useState(20);
   const [selection, setSelection] = useState<string[]>([]);
   const [batchMode, setBatchMode] = useState(false);
+  const batchButton = useRef<HTMLButtonElement>(null), selectAllButton = useRef<HTMLButtonElement>(null);
+  const rows = useRef<HTMLDivElement>(null);
+  const focusSelection = useRef(false);
   const matching = useMemo(() => queryChanges(skills, {query}), [skills, query]);
   const counts = useMemo(() => changesSummary(matching), [matching]);
   const filtered = useMemo(() => group === 'all' ? matching : matching.filter(skill => changesGroup(skill) === group), [matching, group]);
@@ -37,7 +40,19 @@ export function ChangesPanel<T extends LibraryItem>({ skills, sourceErrors = [],
   useEffect(() => { setSelection(previous => { const pending = previous.filter(id => skills.some(skill => skill.id === id && changesGroup(skill) !== null)); return pending.length === previous.length ? previous : pending; }); }, [skills]);
   useEffect(() => { if (!filtered.length) setBatchMode(false); }, [filtered.length]);
   function selectGroup(value: ChangesFilter) { setGroup(value); setPage(1); }
-  function exitSelection() { setSelection([]); setBatchMode(false); }
+  useLayoutEffect(() => {
+    if (!focusSelection.current) return;
+    focusSelection.current = false;
+    (batchMode ? selectAllButton.current : batchButton.current || rows.current)?.focus({ preventScroll: true });
+  }, [batchMode]);
+  function startSelection() {
+    focusSelection.current = true;
+    setBatchMode(true);
+  }
+  function exitSelection() {
+    focusSelection.current = true;
+    setSelection([]); setBatchMode(false);
+  }
   function runPrimary(skill: T) {
     const action = changePrimaryAction(skill);
     if (action.kind === 'compare') void onCompare(skill);
@@ -48,25 +63,61 @@ export function ChangesPanel<T extends LibraryItem>({ skills, sourceErrors = [],
   }
   return <section className="changes-panel" aria-label="变化与待核对" onKeyDown={event => { if (event.key === 'Escape' && !busy && (batchMode || selection.length) && !(event.target as HTMLElement).matches('input:not([type="checkbox"]),textarea,select,[contenteditable="true"]')) { event.preventDefault(); event.stopPropagation(); exitSelection(); } }}>
     {checkSummary && <details className="check-recap" data-fold-key="recent-check"><summary><strong>最近检查</strong><span>{checked(checkSummary.checkedAt)}</span></summary><dl><div><dt>新登记</dt><dd>{(checkSummary.newLocal || 0) + (checkSummary.newRemote || 0)}</dd></div><div><dt>新关联</dt><dd>{checkSummary.associated || 0}</dd></div>{checkSummary.docsUpdated !== undefined && <div><dt>已处理说明</dt><dd>{checkSummary.docsUpdated}</dd></div>}<div><dt>需处理</dt><dd>{checkSummary.needsAttention || 0}</dd></div><div><dt>异常</dt><dd>{checkSummary.errors || 0}</dd></div></dl>{checkSummary.rootErrors?.map((error, index) => <p className="error-text" key={index}>{error}</p>)}</details>}
-    <div className="changes-overview" aria-label="需要关注的 Skill 分类">{groups.map(value => { const Icon = icons[value]; return <button key={value} className={`changes-overview-item is-${value}`} type="button" aria-pressed={group === value} onClick={() => selectGroup(group === value ? 'all' : value)}><Icon size={18} aria-hidden="true" /><strong>{counts[value]}</strong><span>{statusFilterLabel(value)}</span></button>; })}</div>
     <div className="changes-results">
       <div className="changes-toolbar">
-        <label className="changes-search"><Search size={17} aria-hidden="true" /><input aria-label="搜索变化中的 Skill" placeholder="搜索 Skill、来源或路径" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>
-        <button className={`button ${group === 'all' ? 'primary' : 'secondary'}`} type="button" aria-pressed={group === 'all'} onClick={() => selectGroup('all')}>全部需要关注 <span>{counts.total}</span></button>
-        {(query || group !== 'all') && <button className="text-button" type="button" onClick={() => { setQuery(''); selectGroup('all'); }}>清除筛选</button>}
+        <div className="changes-overview" role="group" aria-label="需要关注的 Skill 分类">
+          <button className="changes-overview-item" type="button" aria-label={`全部需要关注 ${counts.total}`} aria-pressed={group === 'all'} onClick={() => selectGroup('all')}>全部 <strong>{counts.total}</strong></button>
+          {groups.map(value => {
+            const Icon = icons[value];
+            return <button key={value} className={`changes-overview-item is-${value}`} type="button" aria-pressed={group === value} onClick={() => selectGroup(group === value ? 'all' : value)}>
+              <Icon size={15} aria-hidden="true" />{statusFilterLabel(value)} <strong>{counts[value]}</strong>
+            </button>;
+          })}
+        </div>
+        <div className="changes-search-group">
+          <label className="changes-search"><Search size={16} aria-hidden="true" /><input aria-label="搜索变化中的 Skill" placeholder="搜索 Skill、来源或路径" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>
+          {(query || group !== 'all') && <button className="text-button" type="button" onClick={() => { setQuery(''); selectGroup('all'); }}>清除筛选</button>}
+        </div>
       </div>
-      <div className="changes-list-heading"><div className="changes-list-title"><strong>{group === 'all' ? '需要关注的 Skill' : statusFilterLabel(group)}</strong><span role="status">{result.total} 个 Skill{query && ' · 当前搜索结果'}</span></div>{!batchMode && onCheckMany && filtered.length > 1 && <button className="button secondary changes-list-action" type="button" aria-label="批量选择 Skill" disabled={busy} onClick={() => setBatchMode(true)}>批量选择</button>}{!batchMode && filtered.length === 1 && changePrimaryAction(filtered[0]).kind !== 'check' && <button className="button secondary changes-list-action" type="button" disabled={busy} onClick={() => void onCheck(filtered[0])}><RefreshCw size={14} />重新检查</button>}</div>
-      {onCheckMany && batchMode && !!filtered.length && <div className="changes-selection" role="toolbar" aria-label="变化批量选择"><div className="changes-selection-controls"><button type="button" className="text-button" disabled={busy} onClick={() => setSelection(filtered.map(skill => skill.id))}>选择当前结果 ({filtered.length})</button><button type="button" className="text-button" disabled={busy || !selected.length} onClick={() => setSelection([])}>清空</button></div><span className="changes-selection-count" role="status">已选 {selected.length} 项</span><div className="changes-selection-actions"><button type="button" className="button" aria-label="检查所选 Skill" disabled={busy || !selected.length} onClick={() => void onCheckMany(selected)}><RefreshCw size={14} />检查所选</button><button type="button" className="text-button" disabled={busy} onClick={exitSelection}>退出选择</button></div></div>}
-      <div className="changes-rows" tabIndex={onCheckMany ? 0 : undefined} aria-label="待处理 Skill 列表" onKeyDown={event => { if ((event.target as HTMLElement).matches('input,textarea,select,[contenteditable="true"]') || busy) return; if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && onCheckMany && filtered.length) { event.preventDefault(); event.stopPropagation(); setBatchMode(true); setSelection(filtered.map(skill => skill.id)); } if (event.key === 'Escape' && (batchMode || selection.length)) { event.preventDefault(); event.stopPropagation(); exitSelection(); } }}>{result.items.map(skill => {
+      <div className="changes-list-heading">
+        <span role="status">{query ? '搜索结果' : group === 'all' ? '待处理' : statusFilterLabel(group)} · {result.total} 个 Skill</span>
+        {!batchMode && onCheckMany && filtered.length > 1 && <button ref={batchButton} className="text-button changes-list-action" type="button" aria-label="批量选择 Skill" disabled={busy} onClick={startSelection}><ListChecks size={15} aria-hidden="true" />批量选择</button>}
+      </div>
+      {onCheckMany && batchMode && !!filtered.length && <div className="changes-selection" role="toolbar" aria-label="变化批量选择"><div className="changes-selection-controls"><button ref={selectAllButton} type="button" className="text-button" disabled={busy} onClick={() => setSelection(filtered.map(skill => skill.id))}>选择当前结果 ({filtered.length})</button><button type="button" className="text-button" disabled={busy || !selected.length} onClick={() => setSelection([])}>清空</button></div><span className="changes-selection-count" role="status">已选 {selected.length} 项</span><div className="changes-selection-actions"><button type="button" className="button" aria-label="检查所选 Skill" disabled={busy || !selected.length} onClick={() => void onCheckMany(selected)}><RefreshCw size={14} />检查所选</button><button type="button" className="text-button" disabled={busy} onClick={exitSelection}>退出选择</button></div></div>}
+      <div ref={rows} className="changes-rows" tabIndex={onCheckMany ? 0 : undefined} aria-label="待处理 Skill 列表" onKeyDown={event => { if ((event.target as HTMLElement).matches('input,textarea,select,[contenteditable="true"]') || busy) return; if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && onCheckMany && filtered.length) { event.preventDefault(); event.stopPropagation(); setBatchMode(true); setSelection(filtered.map(skill => skill.id)); } if (event.key === 'Escape' && (batchMode || selection.length)) { event.preventDefault(); event.stopPropagation(); exitSelection(); } }}>{result.items.map(skill => {
         const status = displayStatus(skill), action = changePrimaryAction(skill), reason = changeReason(skill);
         const blocked = busy || action.kind === 'compare' && !!skill.readOnly;
         const changedPaths = [...new Set((skill.changeDetails || []).filter(file => file.change !== 'unchanged').map(file => file.path))];
         return <article className="changes-item" key={skill.id} data-change-skill={skill.id} data-change-group={changesGroup(skill)}>
-          <div className="changes-item-heading">{onCheckMany && batchMode && <input type="checkbox" aria-label={`选择变化 ${skill.displayName || skill.name}`} disabled={busy} checked={selected.includes(skill.id)} onChange={event => setSelection(previous => event.target.checked ? [...previous, skill.id] : previous.filter(id => id !== skill.id))} />}<button className="changes-skill-name" type="button" onClick={() => onOpen(skill)}>{skill.displayName || skill.name}</button><span className={`badge ${status.tone}`} title={statusExplanation(skill)} data-status={status.key} data-status-group={status.group}><span className="status-dot" />{status.label}</span></div>
+          <div className="changes-item-heading">
+            {onCheckMany && batchMode && <input type="checkbox" aria-label={`选择变化 ${skill.displayName || skill.name}`} disabled={busy} checked={selected.includes(skill.id)} onChange={event => setSelection(previous => event.target.checked ? [...previous, skill.id] : previous.filter(id => id !== skill.id))} />}
+            <button className="changes-skill-name" type="button" title={skill.displayName || skill.name} onClick={() => onOpen(skill)}>{skill.displayName || skill.name}</button>
+            <span className={`badge ${status.tone}`} title={statusExplanation(skill)} data-status={status.key} data-status-group={status.group}><span className="status-dot" />{status.label}</span>
+          </div>
           <p className="changes-reason">{reason}</p>
-          <div className="changes-item-meta"><span title={skill.repo ? `${skill.repo}/${skill.remotePath || ''}` : skill.localPath || undefined}>{skill.repo || (skill.localPath ? '本地目录' : '来源待核对')}</span>{changedPaths.length > 0 && <span title={changedPaths.join('\n')}>{changedPaths.length} 个差异文件</span>}<span>{skill.comparisonScope?.length ? `比较范围 ${skill.comparisonScope.length} 个文件` : '比较范围待核对'}</span></div>
-          <div className="changes-item-footer">{skill.lastChecked && <span>最近记录：{checked(skill.lastChecked)}</span>}<div className="changes-actions"><button className="button secondary" type="button" disabled={busy} onClick={() => onOpen(skill)}>查看详情</button><button className="button primary" type="button" disabled={blocked} title={skill.readOnly && action.kind === 'compare' ? '应用托管 Skill 保持只读，可查看详情与来源' : undefined} onClick={() => runPrimary(skill)}>{action.kind === 'check' && <RefreshCw size={14} />}{action.label}</button>{status.key === 'local_modified' && skill.sourceId && skill.localPath && <button className="button secondary" type="button" disabled={busy || skill.readOnly} title={skill.readOnly ? '应用托管 Skill 不能提交修改' : '先选择并预览，再确认提交'} onClick={() => void onUpload(skill)}>预览提交</button>}</div></div>
-          <details className="changes-evidence" data-fold-key={`change:${skill.id}:evidence`}><summary>比较依据与说明</summary><p>{statusExplanation(skill)}</p>{skill.associationNote && <p>{skill.associationNote}</p>}</details>
+          <div className="changes-item-meta">
+            <span className="changes-origin" title={skill.repo ? `${skill.repo}/${skill.remotePath || ''}` : skill.localPath || undefined}>{skill.repo ? <GitBranch size={13} /> : <Folder size={13} />}{skill.repo || (skill.localPath ? '本地目录' : '来源待核对')}</span>
+            {changedPaths.length > 0 && <span title={changedPaths.join('\n')}>{changedPaths.length} 个差异文件</span>}
+            <span><Files size={13} />{skill.comparisonScope?.length ? `比较范围 ${skill.comparisonScope.length} 个文件` : '比较范围待核对'}</span>
+            {skill.lastChecked && <span><Clock3 size={13} />最近记录 {checked(skill.lastChecked)}</span>}
+          </div>
+          <div className="changes-actions">
+            <button className="button primary" type="button" disabled={blocked} title={skill.readOnly && action.kind === 'compare' ? '应用托管 Skill 保持只读，可查看详情与来源' : undefined} onClick={() => runPrimary(skill)}>{action.kind === 'check' && <RefreshCw size={14} />}{action.label}</button>
+            {status.key === 'local_modified' && skill.sourceId && skill.localPath && <button className="button secondary" type="button" disabled={busy || skill.readOnly} title={skill.readOnly ? '应用托管 Skill 不能提交修改' : '先选择并预览，再确认提交'} onClick={() => void onUpload(skill)}>预览提交</button>}
+            <button className="text-button" type="button" disabled={busy} onClick={() => onOpen(skill)}>查看详情</button>
+            {!batchMode && filtered.length === 1 && action.kind !== 'check' && <button className="text-button changes-list-action" type="button" disabled={busy} onClick={() => void onCheck(skill)}><RefreshCw size={14} />重新检查</button>}
+          </div>
+          <details className="changes-evidence" data-fold-key={`change:${skill.id}:evidence`}>
+            <summary>比较依据与说明</summary>
+            <div className="changes-evidence-body">
+              <strong>{skill.displayName || skill.name}</strong>
+              <p>{statusExplanation(skill)}</p>
+              {skill.associationNote && <p>{skill.associationNote}</p>}
+              {skill.localPath && <p>本地目录　<code>{skill.localPath}</code></p>}
+              {skill.repo && <p>GitHub　<code>{[skill.repo, skill.remotePath].filter(Boolean).join('/')}</code></p>}
+              {changedPaths.length > 0 && <ul aria-label="差异文件">{changedPaths.map(path => <li key={path}><code>{path}</code></li>)}</ul>}
+            </div>
+          </details>
         </article>;
       })}</div>
       {!result.items.length && <div className="changes-empty"><CircleHelp size={24} aria-hidden="true" /><strong>{query || group !== 'all' ? '当前筛选没有匹配的 Skill' : sources.length ? '暂无待处理的 Skill，来源检查仍未完成' : '当前没有需要处理的 Skill'}</strong>{(query || group !== 'all') && <p>清除筛选可查看其他需要关注的条目。</p>}</div>}

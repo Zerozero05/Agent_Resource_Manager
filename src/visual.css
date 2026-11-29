@@ -101,7 +101,28 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outli
 .desktop-workspace .sidebar .category-heading{color:var(--text-secondary)}
 .desktop-workspace .sidebar .category-select{font-weight:500}
 .desktop-workspace .sidebar .category-item.is-active>.category-select{font-weight:650}
-.desktop-workspace .sidebar .history-sidebar-entry{border-color:transparent;background:transparent}
+.desktop-workspace .sidebar-main {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.desktop-workspace .sidebar .history-sidebar-entry {
+  display: grid;
+  grid-template-columns: 49px minmax(0,1fr) auto;
+  gap: 0;
+  min-height: max(42px, calc(1.55em + 20px));
+  padding-inline: 0 10px;
+  border-color: transparent;
+  background: transparent;
+}
+.desktop-workspace .sidebar .history-sidebar-entry > svg { justify-self: center; }
+.desktop-workspace .sidebar-collapsed:not(.sidebar-flyout) .history-sidebar-entry {
+  grid-template-columns: 1fr;
+  padding-inline: 0;
+}
 .desktop-workspace .sidebar .history-sidebar-entry:hover{background:var(--hover)}
 .desktop-workspace :is(.dropdown,.floating-menu){border-color:var(--control-line);border-radius:10px}
 .desktop-workspace :is(.dropdown button,.floating-menu-item){border-radius:6px;line-height:1.5}

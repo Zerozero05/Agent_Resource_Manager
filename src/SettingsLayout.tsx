@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { Activity, ArrowLeftRight, Boxes, ChevronDown, Clock3, FolderOpen, Github, ListTree, Network, Palette, SlidersHorizontal } from 'lucide-react';
 import { SETTINGS_GROUPS, SETTINGS_SECTIONS, type SettingsSectionKey } from './settings-sections.ts';
 import { outlineId } from './workspace';
 import './settings.css';
@@ -7,6 +7,7 @@ import './settings.css';
 type SectionProps = { sectionKey: SettingsSectionKey; children: ReactNode };
 const SettingsContext = createContext<{ paneId: string; activeSection: SettingsSectionKey } | null>(null);
 const panelId = (paneId: string, key: SettingsSectionKey) => `settings-${encodeURIComponent(paneId)}-${encodeURIComponent(key)}`;
+const sectionIcons = { general: SlidersHorizontal, display: Palette, maintenance: Clock3, scenes: Boxes, storage: FolderOpen, network: Network, github: Github, configuration: ArrowLeftRight, diagnostics: Activity } satisfies Record<SettingsSectionKey, typeof Activity>;
 
 /** One functional group at a time, using the existing Home scroller. */
 export function SettingsLayout({ paneId, expanded, onExpandedChange, activeSection, onActiveSectionChange, children }: {
@@ -34,7 +35,7 @@ export function SettingsLayout({ paneId, expanded, onExpandedChange, activeSecti
       if (root.clientWidth > 0) setNarrow(root.clientWidth < 720);
     };
     const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure); };
-    const resize = new ResizeObserver(schedule); resize.observe(scroll); resize.observe(nav); resize.observe(header);
+    const resize = new ResizeObserver(schedule); resize.observe(root); resize.observe(scroll); resize.observe(nav); resize.observe(header);
     const appearance = new MutationObserver(schedule);
     appearance.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'data-theme'] });
     measure();
@@ -82,12 +83,22 @@ export function SettingsLayout({ paneId, expanded, onExpandedChange, activeSecti
       }} onBlur={event => {
         if (narrow && expanded && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) onExpandedChange(false);
       }}>
-        <header ref={controls} className="settings-navigation-heading" data-pane-sticky={narrow ? undefined : ''}><button ref={toggle} type="button" className="settings-navigation-toggle" aria-label={`设置分类：${current.title}`} title={expanded ? '收起设置分类' : '展开设置分类'} aria-expanded={expanded} aria-controls={navigationId} onClick={() => onExpandedChange(!expanded)}><span>{current.title}</span><ChevronDown size={15} aria-hidden="true" /></button></header>
+        <header ref={controls} className="settings-navigation-heading" data-pane-sticky={narrow ? undefined : ''}>
+          <button ref={toggle} type="button" className="settings-navigation-toggle" aria-label={`设置分类：${current.title}`} title={expanded ? '收起设置分类' : '展开设置分类'} aria-expanded={expanded} aria-controls={navigationId} onClick={() => onExpandedChange(!expanded)}>
+            <span><ListTree size={16} aria-hidden="true" />{expanded && !narrow ? '设置分类' : current.title}</span>
+            <ChevronDown size={15} aria-hidden="true" />
+          </button>
+        </header>
         <aside ref={navigation} className="settings-navigation" hidden={!expanded}>
           <nav id={navigationId} className="settings-navigation-items" aria-label="设置分类" hidden={!expanded} inert={!expanded}>
             {SETTINGS_GROUPS.map(group => <div className="settings-navigation-group" role="group" aria-label={group.title} key={group.title}>
               <span className="settings-navigation-group-title" aria-hidden="true">{group.title}</span>
-              {group.sections.map(key => <button type="button" key={key} aria-current={activeSection === key ? 'page' : undefined} aria-controls={panelId(paneId, key)} onClick={() => activate(key)}>{SETTINGS_SECTIONS[key].title}</button>)}
+              {group.sections.map(key => {
+                const Icon = sectionIcons[key];
+                return <button type="button" key={key} aria-current={activeSection === key ? 'page' : undefined} aria-controls={panelId(paneId, key)} onClick={() => activate(key)}>
+                  <Icon size={16} aria-hidden="true" /><span>{SETTINGS_SECTIONS[key].title}</span>
+                </button>;
+              })}
             </div>)}
           </nav>
         </aside>

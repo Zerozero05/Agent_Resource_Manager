@@ -1,5 +1,10 @@
 # Sources and dependencies
 
+## 工作台信息层级 — 2026-11-30
+
+- 总览沿用 Linear 设计分析中的细分隔和有限强调色。从统计图标、标题到可点击记录，按阅读顺序安排层次；六组内容延续当前桌面的键盘顺序。[Linear DESIGN.md，fcc7028](https://github.com/VoltAgent/awesome-design-md/blob/fcc70284932276d085f01ef9f83edde90b1258cb/design-md/linear.app/DESIGN.md)
+- 设置、变化和技能列表复用 Impeccable 对操作型界面的布局检查：相近控件归组、真实宽度下核对长内容、展开前后保持焦点位置。审查依据为固定提交的文字说明。浏览器测量使用项目本机现有的 Edge 与测试环境。[Impeccable layout.md，4f95649](https://github.com/pbakaus/impeccable/blob/4f956490f0056ae1ff5ea80372cf56e83c001d3c/skill/reference/layout.md)
+
 ## Windows 后台检查内存 — 2026-11-28
 
 管理器通过现有 Windows 接口，请系统在大结果检查后的空闲时机整理本进程默认堆，调用时传入当前堆的句柄。参数版本、适用平台和内存回收语义依据微软官方文档，在 Windows 上用真实 Skill 检查与独立合成库对照核验。[HeapSetInformation](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapsetinformation) · [HEAP_OPTIMIZE_RESOURCES_INFORMATION](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-heap_optimize_resources_information)

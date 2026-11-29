@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeftRight, LoaderCircle, X } from 'lucide-react';
+import { History, LoaderCircle, X } from 'lucide-react';
 import { operationSummaryPlacement, operationSummaryTasks } from './operation-history';
 import { taskStatus, terminalTask, type ManagerTask } from './tasks';
 import './operation-summary.css';
@@ -88,7 +88,7 @@ export function OperationSummary({ tasks, visible = true, onShowAll, onDetails, 
     <button ref={trigger} className="history-sidebar-entry" type="button" aria-label="操作记录" aria-expanded={open && visible} aria-controls={panelId} title={activeCount ? `操作记录 · ${activeCount} 项进行中` : '查看最近操作摘要'} onClick={event => {
       if (open) { close(); return; }
       keyboardOpen.current = event.detail === 0; setError(''); setPosition(previous => ({ ...previous, ready: false })); setOpen(true);
-    }}>{activeCount ? <LoaderCircle className="spin" size={16} /> : <ArrowLeftRight size={16} />}<span>操作记录</span><small>{activeCount ? `${activeCount} 进行中` : publicTasks.length}</small></button>
+    }}>{activeCount ? <LoaderCircle className="spin" size={17} /> : <History size={17} />}<span>操作记录</span><small>{activeCount ? `${activeCount} 进行中` : publicTasks.length}</small></button>
     {open && visible && createPortal(<section ref={panel} id={panelId} className={`operation-summary ${position.compact ? 'is-compact' : ''}`} role="region" aria-labelledby={headingId} tabIndex={-1} style={{ position: 'fixed', left: position.left, top: position.top, width: position.width, maxHeight: position.maxHeight, visibility: position.ready ? 'visible' : 'hidden' }}>
       <header className="operation-summary-header"><div><h2 id={headingId}>最近操作</h2><p>{activeCount ? `${activeCount} 项进行中 · ` : ''}共 {publicTasks.length} 条</p></div><button type="button" className="icon-button" aria-label="关闭操作摘要" onClick={() => close(true)}><X size={17} /></button></header>
       {!position.compact && <div className="operation-summary-list">{rows.map(task => <article className={`operation-summary-row ${task.status}`} key={task.id}>

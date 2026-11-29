@@ -1,22 +1,32 @@
-.settings-shell{--settings-scroll-padding:0px;--settings-navigation-height:0px;--settings-control-radius:10px;--settings-panel-radius:14px;display:grid;grid-template-columns:10rem minmax(0,1fr);align-items:start;column-gap:36px;row-gap:16px;width:100%;max-width:1040px;margin:0 auto;min-width:0;position:relative}
+.settings-shell{--settings-scroll-padding:0px;--settings-navigation-height:0px;--settings-control-radius:10px;--settings-panel-radius:14px;--settings-directory-width:10.5rem;display:grid;grid-template-columns:var(--settings-directory-width) minmax(0,1fr);align-items:start;column-gap:clamp(24px,3vw,44px);row-gap:12px;width:100%;max-width:1040px;margin:0 auto;min-width:0;position:relative}
 .settings-shell[data-expanded=false]{grid-template-columns:minmax(0,1fr)}
 .desktop-workspace .main[data-view=settings]>.page-header,.desktop-workspace .main[data-view=settings]>.settings-shell{width:100%;max-width:1040px;margin-inline-start:max(0px,calc((100% - 1040px - var(--workspace-sidebar-expansion,0px)) / 2));margin-inline-end:auto}
+.desktop-workspace .main[data-view=settings]>.page-header{display:flex;flex-flow:row wrap;align-items:center;justify-content:space-between}
+.desktop-workspace .main[data-view=settings]>.page-header>.page-title-group{flex:0 1 auto;min-width:0}
+.desktop-workspace .main[data-view=settings]>.page-header>.header-actions{width:auto;max-width:100%;margin-inline-start:auto}
 .settings-directory{display:contents}
 .settings-navigation{position:sticky;top:calc(var(--settings-navigation-height) - var(--settings-scroll-padding) + 16px);min-width:0;padding:4px 0 16px;background:var(--page);z-index:3}
 .settings-shell[data-navigation-fits=false] .settings-navigation{position:static}
-.settings-navigation-heading{grid-column:1/-1;position:sticky;top:calc(-1 * var(--settings-scroll-padding));z-index:4;display:flex;align-items:center;gap:16px;min-width:0;padding:0 0 10px;background:var(--page);color:var(--text)}
+.settings-navigation-heading{grid-column:1/-1;position:sticky;top:calc(-1 * var(--settings-scroll-padding));z-index:4;display:flex;align-items:center;min-width:0;padding:0 0 4px;background:var(--page);color:var(--text)}
 .settings-navigation-items{display:grid;gap:16px;min-width:0}
 .settings-navigation-group{display:grid;align-content:start;gap:2px;min-width:0}
-.settings-navigation-group-title{padding:0 10px 4px;box-shadow:inset 0 -1px var(--line);color:var(--text-secondary);font-size:.78rem;font-weight:600;line-height:1.5;overflow-wrap:anywhere}
+.settings-navigation-group-title{padding:0 10px 4px;color:var(--text-secondary);font-size:.78rem;font-weight:600;line-height:1.5;overflow-wrap:anywhere}
 .settings-navigation[hidden],.settings-navigation-items[hidden],.settings-section[hidden]{display:none!important}
-.settings-navigation-group>button{display:block;min-height:36px;width:100%;border:0;border-radius:var(--settings-control-radius);background:transparent;color:var(--text-secondary);font:inherit;font-size:.88rem;line-height:1.5;text-align:left;padding:7px 10px;cursor:pointer;overflow-wrap:anywhere}
+.settings-navigation-group>button{display:flex;align-items:center;gap:.6em;min-height:36px;width:100%;border:0;border-radius:var(--settings-control-radius);background:transparent;color:var(--text-secondary);font:inherit;font-size:.88rem;line-height:1.5;text-align:start;padding:7px 10px;cursor:pointer;overflow-wrap:anywhere}
+.settings-navigation-group>button>svg,.settings-navigation-toggle svg{flex:none}
 .settings-navigation-group>button:hover{background:var(--hover);color:var(--text)}
-.settings-navigation-group>button[aria-current=page]{background:var(--selected);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 28%,var(--selected));color:var(--text);font-weight:600}
+.settings-navigation-group>button[aria-current=page]{background:var(--selected);color:var(--text);font-weight:650}
+.settings-navigation-group>button[aria-current=page]>svg{color:var(--accent);stroke-width:2.5}
 .settings-navigation-group>button:active{background:var(--selected);color:var(--text)}
 .settings-navigation-group>button:focus-visible,.settings-navigation-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.settings-navigation-toggle{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:38px;width:min(14rem,100%);border:1px solid var(--control-line);border-radius:var(--settings-control-radius);padding:8px 12px;background:var(--input);color:var(--text);font:inherit;font-size:.9rem;cursor:pointer}
+.settings-navigation-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:38px;width:min(var(--settings-directory-width),100%);border:1px solid var(--control-line);border-radius:var(--settings-control-radius);padding:7px 10px;background:var(--surface);color:var(--text);font:inherit;font-size:.9rem;cursor:pointer}
+.settings-navigation-toggle>span{display:flex;align-items:center;gap:.6em;text-align:start}
 .settings-navigation-toggle[aria-expanded=true]>svg{transform:rotate(180deg)}
 .settings-content{min-width:0;padding:7px 0 28px;container-type:inline-size;container-name:settings-content}
+.settings-shell[data-expanded=true]:not([data-narrow=true]){grid-template-rows:auto 1fr}
+.settings-shell[data-expanded=true]:not([data-narrow=true]) .settings-navigation-heading{grid-area:1/1}
+.settings-shell[data-expanded=true]:not([data-narrow=true]) .settings-navigation{grid-area:2/1}
+.settings-shell[data-expanded=true]:not([data-narrow=true]) .settings-content{grid-area:1/2/span 2/3;padding-block-start:0}
 .settings-section{min-width:0;display:grid;gap:28px}
 .settings-section-title,.settings-section>.card>.card-header h2,.settings-section>.panel>.panel-heading h2,.settings-section>.configuration-transfer>div>h3{margin:0;font-size:1.2rem;font-weight:650;line-height:1.5;letter-spacing:-.015em;color:var(--text)}
 .settings-section-title{padding-bottom:2px}
@@ -48,13 +58,26 @@
 .settings-content .setting-row>.zoom-control{width:100%;min-width:0}
 .settings-content .display-controls{gap:0;align-items:start}
 .settings-content .appearance-accent-row>.accent-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+@container settings-content (min-width:561px){
+  .settings-content .appearance-accent-row{grid-template-columns:minmax(0,1fr) minmax(0,min(52%,23rem))}
+}
 .settings-content .appearance-accent-row .accent-option{min-width:0;width:100%;padding:8px 10px;font-size:.85rem}
 .settings-content .theme-fieldset{margin:0;padding:0;border:0}
 .settings-content .theme-fieldset legend{margin-bottom:12px;font-size:.92rem;font-weight:550}
-.settings-content .theme-options{gap:10px}
-.settings-content .theme-option{min-width:0;padding:12px;gap:10px;border-radius:var(--settings-panel-radius)}
+.settings-content .theme-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.settings-content .theme-option{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;align-items:center;gap:7px 5px;min-width:0;padding:9px;border-radius:var(--settings-panel-radius)}
+.settings-content .theme-option[aria-pressed=true]{border-color:var(--accent);background:var(--selected)}
+.settings-content .theme-option>.theme-swatch{grid-column:1/-1;width:100%;height:2.65rem;grid-template-columns:23% 1fr;grid-template-rows:1fr 1fr 1fr;gap:3px 8px;padding:5px 8px;border-radius:6px}
+.settings-content .theme-swatch i:nth-child(2){align-self:end;width:66%;height:4px}
+.settings-content .theme-swatch i:nth-child(3){width:44%;height:3px}
 .settings-content .theme-option:active{background:var(--selected)}
-.settings-content .theme-option strong{font-size:.88rem}.settings-content .theme-option small{font-size:.78rem;line-height:1.55}
+.settings-content .theme-option strong{font-size:.9rem;line-height:1.6}
+.settings-content .theme-option>svg{justify-self:end}
+.settings-content .interaction-settings{min-width:0;margin:10px 0 0;padding:0;border:0}
+.settings-content .interaction-settings legend{padding:0;margin:0 0 4px;font-size:.96rem;font-weight:650;color:var(--text)}
+.settings-content .interaction-settings .setting-row,.settings-content .display-sizing-controls .setting-row{padding-block:12px}
+.settings-content .display-settings>.settings-form{row-gap:12px}
+.settings-content .display-sizing-controls{border-top:1px solid var(--line)}
 .settings-content .display-preview{margin:0;padding:15px 16px;background:var(--surface);border:0;border-radius:var(--settings-panel-radius);box-shadow:inset 0 0 0 1px var(--line)}
 .settings-content .maintenance-body,.settings-content .scene-content{padding:0;gap:18px}
 .settings-content .maintenance-status{padding:11px 13px;background:var(--surface);border-radius:var(--settings-control-radius);box-shadow:inset 0 0 0 1px var(--line);font-size:.88rem;line-height:1.7}
@@ -112,6 +135,14 @@
 }
 .settings-shell[data-narrow=true] .settings-navigation-items{grid-template-columns:repeat(auto-fit,minmax(min(8.5rem,100%),1fr));gap:12px}
 .settings-shell[data-narrow=true] .settings-content{padding-top:0}
+@container settings-content (min-width:36rem){
+  .settings-content [data-settings-section=general] .settings-form>label{grid-template-columns:minmax(8rem,1fr) minmax(0,2fr);align-items:center;column-gap:24px}
+}
+@container settings-content (max-width:28rem){
+  .settings-content .theme-options{grid-template-columns:minmax(0,1fr);gap:6px}
+  .settings-content .theme-option{grid-template-columns:3.6rem minmax(0,1fr) auto;gap:10px;padding:7px 9px}
+  .settings-content .theme-option>.theme-swatch{grid-column:auto;height:2.1rem}
+}
 @container settings-content (max-width:560px){
   .settings-content .setting-row,.settings-content .setting-row-wide{grid-template-columns:minmax(0,1fr);gap:10px;padding:15px 0}
   .settings-content .setting-row>select{justify-self:start;max-width:24rem}
@@ -122,5 +153,8 @@
   .settings-danger-zone{grid-template-columns:minmax(0,1fr)}.settings-danger-zone>.button{justify-self:start}
   .settings-content .storage-input-row{flex-wrap:wrap}.settings-content .storage-input-row>input{flex-basis:100%;width:100%}
   .network-result-row{grid-template-columns:minmax(0,1fr) auto}.network-result-row>strong{grid-column:1/-1}
+}
+@container settings-content (min-width:26rem) and (max-width:560px){
+  .settings-content .interaction-settings .setting-row,.settings-content .display-sizing-controls .setting-row:not(.setting-row-wide){grid-template-columns:minmax(0,1fr) minmax(8rem,36%);gap:16px}
 }
 @container settings-content (max-width:360px){.settings-content .appearance-accent-row>.accent-options{grid-template-columns:repeat(2,minmax(0,1fr))}}
