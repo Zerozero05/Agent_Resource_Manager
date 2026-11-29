@@ -1,4 +1,4 @@
-name: Run approved native visual pilot and stability acceptance
+name: Observe native process memory across six visual navigation cycles
 on: create
 permissions:
   contents: read
@@ -19,9 +19,9 @@ env:
   APPROVAL_SHA256: 'd632496a6c8877ba99834cc08dff20e8c5748a92475cb114bacae82fb763d981'
 jobs:
   stability:
-    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-visual-stability-d008b8f-20261129-obstruction' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
+    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-navigation-phases-d008b8f-20261129' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 17
     defaults:
       run:
         shell: pwsh
@@ -61,6 +61,7 @@ jobs:
           $wrapper = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'arm-visual-wrapper')
           Copy-Item -LiteralPath 'scripts/run-hosted-visual-stability.ps1','scripts/quit-physical-memory-session.ps1' -Destination $wrapper.FullName
           Copy-Item -LiteralPath 'scripts/WarmupWindowObserver.cs' -Destination $wrapper.FullName
+          Copy-Item -LiteralPath 'scripts/make-navigation-diagnostic.mjs','scripts/navigation-process-counters.ps1' -Destination $wrapper.FullName
           Copy-Item -LiteralPath $approval.FullName -Destination (Join-Path $wrapper.FullName 'visual-approval.json')
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,19 +114,19 @@ jobs:
           $info | Add-Member -NotePropertyName buildMode -NotePropertyValue 'release'
           $info | Add-Member -NotePropertyName originalBuildInfoSha256 -NotePropertyValue $originalBuildInfoSha256
           $info | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $candidate 'BUILD_INFO.native-validation.json') -Encoding utf8NoBOM
-      - name: Rehydrate the frozen fixture and run the original pilot and stability modes
-        timeout-minutes: 54
+      - name: Observe the normal executable in six bounded visual cycles
+        timeout-minutes: 12
         run: |
           $wrapper = Join-Path $env:RUNNER_TEMP 'arm-visual-wrapper'
           & (Join-Path $wrapper 'run-hosted-visual-stability.ps1') -ReviewBundle (Join-Path $env:RUNNER_TEMP 'arm-visual-approved-review') `
             -RoiBundle (Join-Path $env:RUNNER_TEMP 'arm-visual-approved-rois') -ApprovalFile (Join-Path $wrapper 'visual-approval.json') `
             -ApprovalSha256 $env:APPROVAL_SHA256 -ReferenceReceiptSha256 $env:REFERENCE_RECEIPT_SHA256 -ReferenceCommit $env:REFERENCE_COMMIT `
             -ReferenceRunId $env:REFERENCE_RUN_ID
-      - name: Preserve original pilot and stability reports and verified normal exit evidence
+      - name: Preserve navigation-phase observations and verified normal exit
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Agent_Resource_Manager_visual_stability_${{ github.run_id }}_${{ github.run_attempt }}
+          name: Agent_Resource_Manager_navigation_phases_${{ github.run_id }}_${{ github.run_attempt }}
           path: ${{ runner.temp }}/arm-visual-stability-result/
           if-no-files-found: warn
           retention-days: 14

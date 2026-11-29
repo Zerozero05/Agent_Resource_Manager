@@ -160,6 +160,13 @@ await writeFile(join(root, 'memory-observer.ps1'), visualObserverSource(), { fla
 $fixture | & node --input-type=module - $root
 if ($LASTEXITCODE -ne 0) { throw 'The deterministic synthetic fixture could not be rehydrated.' }
 $localDescriptor = Join-Path $root 'visual-dataset.json'
+$phaseModule = Join-Path $workspace 'scripts/observe-navigation-diagnostic.mjs'
+& node (Join-Path $PSScriptRoot 'make-navigation-diagnostic.mjs') $module $phaseModule
+if ($LASTEXITCODE -ne 0) { throw 'The pinned visual source is incompatible with phase sampling.' }
+& node --check $phaseModule
+if ($LASTEXITCODE -ne 0) { throw 'The derived navigation entry point did not parse.' }
+$counters = Join-Path $workspace 'scripts/navigation-process-counters.ps1'
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'navigation-process-counters.ps1') -Destination $counters
 $quitHelper = Join-Path $PSScriptRoot 'quit-physical-memory-session.ps1'
 $windowLog = Join-Path $env:RUNNER_TEMP 'arm-window-observation'
 [void][IO.Directory]::CreateDirectory($windowLog)
@@ -178,7 +185,7 @@ function Run-Measurement([string]$phase, [int]$maxMinutes) {
     $startInfo.RedirectStandardError = $true
     $startInfo.StandardOutputEncoding = [Text.Encoding]::UTF8
     $startInfo.StandardErrorEncoding = [Text.Encoding]::UTF8
-    foreach ($arg in @($module, $(if ($phase -eq 'pilot') { '--pilot' } else { '--run' }), $localDescriptor)) {
+    foreach ($arg in @($phaseModule, '--pilot', $localDescriptor)) {
         $startInfo.ArgumentList.Add($arg)
     }
     foreach ($name in @('GH_TOKEN', 'GITHUB_TOKEN')) { [void]$startInfo.Environment.Remove($name) }
@@ -239,14 +246,15 @@ function Run-Measurement([string]$phase, [int]$maxMinutes) {
     }
 }
 
-$pilot = Run-Measurement 'pilot' 8
-if ($pilot.status -cne 'pilot-passed') { throw 'The original pilot did not pass.' }
-$pilotSha256 = (Get-FileHash -LiteralPath (Join-Path $root 'pilot-result.json') -Algorithm SHA256).Hash.ToLowerInvariant()
-Assert-Digest (Join-Path $measurements 'pilot-result.json') $pilotSha256
+$phase = Run-Measurement 'navigation-phases' 10
+if ($phase.status -cne 'navigation-diagnostic-recorded' -or $phase.diagnosticOnly -ne $true -or
+    $phase.convergenceClaim -ne $false -or $phase.phaseSamples.Count -ne 42 -or $phase.cycles.Count -ne 6 -or
+    $phase.checks.Count -ne 3 -or $phase.samples.Count -ne 6) { throw 'The short diagnostic is incomplete.' }
+$phaseSha = (Get-FileHash -LiteralPath (Join-Path $root 'navigation-phases-result.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+Assert-Digest (Join-Path $measurements 'navigation-phases-result.json') $phaseSha
 Save-Json (Join-Path $measurements 'wrapper-provenance.json') ([ordered]@{ candidateSource=$candidateSource; candidateSha256=$candidateSha256
     referenceRunId=$ReferenceRunId; referenceCommit=$ReferenceCommit; referenceSha256=$receipt.referenceSha256; referenceReceiptSha256=$ReferenceReceiptSha256
-    approvalSha256=$ApprovalSha256; pilotSha256=$pilotSha256; runnerImage=$env:ImageOS; runnerImageVersion=$env:ImageVersion
+    approvalSha256=$ApprovalSha256; phaseReportSha256=$phaseSha; diagnosticSourceSha256=(Get-FileHash -LiteralPath $phaseModule).Hash
+    processCounterSha256=(Get-FileHash -LiteralPath $counters).Hash; harnessCommit=$env:GITHUB_SHA; runnerImage=$env:ImageOS; runnerImageVersion=$env:ImageVersion
     windowsVersion=[Environment]::OSVersion.Version.ToString(); nodeVersion=(& node --version)
     referenceEnvironment=$receipt.hostEnvironment; fixture=$reference.datasetFingerprint })
-$formal = Run-Measurement 'stability' 44
-if ($formal.status -cne 'visual-stability-passed' -or $formal.verdict.status -cne 'passed') { throw 'The original convergence gate did not pass.' }
