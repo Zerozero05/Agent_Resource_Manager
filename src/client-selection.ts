@@ -35,16 +35,17 @@ export const clientSkillName = (skill?: ClientSkill) => skill?.displayName || sk
 
 export type SkillClientEntry = { client: string; ready: number; attention: number };
 // An in-place client directory can be healthy without a directory link.
-export const clientEntryReady = (connection: ClientConnection) => connection.health === 'ready';
+export const clientEntryReady = (connection: ClientConnection, skill?: ClientSkill) =>
+  connection.health === 'ready' && !clientTargetNeedsCheck(connection, skill);
 const clientOrder = new Map(CLIENT_OPTIONS.map((client, index) => [client.id, index]));
-export function indexSkillClients(connections: readonly ClientConnection[]): Map<string, SkillClientEntry[]> {
+export function indexSkillClients(connections: readonly ClientConnection[], skillsById?: ReadonlyMap<string, ClientSkill>): Map<string, SkillClientEntry[]> {
   const index = new Map<string, SkillClientEntry[]>();
   for (const connection of connections) {
     let entries = index.get(connection.skillId);
     if (!entries) { entries = []; index.set(connection.skillId, entries); }
     let entry = entries.find(item => item.client === connection.client);
     if (!entry) { entry = { client: connection.client, ready: 0, attention: 0 }; entries.push(entry); }
-    if (clientEntryReady(connection)) entry.ready++;
+    if (clientEntryReady(connection, skillsById?.get(connection.skillId))) entry.ready++;
     else entry.attention++;
   }
   for (const entries of index.values()) {
@@ -55,10 +56,14 @@ export function indexSkillClients(connections: readonly ClientConnection[]): Map
 }
 
 const pathIdentity = (value: string) => {
-  const windows = /^(?:[a-z]:[\\/]|\\\\)/i.test(value);
+  const windows = /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(value);
   const normalized = value.replace(/^\\\\\?\\UNC\\/i, '//').replace(/^\\\\\?\\/, '').replaceAll('\\', '/').replace(/\/+$/, '');
   return windows ? normalized.toLocaleLowerCase() : normalized;
 };
+export function clientTargetNeedsCheck(connection: ClientConnection, skill?: ClientSkill): boolean {
+  return connection.health === 'ready' && connection.kind === 'link' && !!skill?.localPath && !!connection.target
+    && pathIdentity(skill.localPath) !== pathIdentity(connection.target);
+}
 export function sameReadyClientConnection(skill: ClientSkill, connection: ClientConnection, client: string): boolean {
   return connection.client === client && connection.skillId === skill.id && clientEntryReady(connection) && connection.linked !== false
     && !!skill.localPath && !!connection.target && pathIdentity(skill.localPath) === pathIdentity(connection.target);
@@ -70,8 +75,13 @@ export function clientConnectChoices(skills: readonly ClientSkill[], connections
 }
 export function clientConnectionRows(skills: readonly ClientSkill[], connections: readonly ClientConnection[], client: string, query: string, abnormal: boolean, skillId?: string): ClientConnection[] {
   const search = query.trim().toLocaleLowerCase();
-  return connections.filter(connection => connection.client === client && (!skillId || connection.skillId === skillId) && (!abnormal || !clientEntryReady(connection))
-    && (!search || `${clientSkillName(skills.find(skill => skill.id === connection.skillId))} ${connection.target} ${connection.path}`.toLocaleLowerCase().includes(search)));
+  const skillsById = search || abnormal ? new Map(skills.map(skill => [skill.id, skill])) : undefined;
+  return connections.filter(connection => {
+    if (connection.client !== client || (skillId && connection.skillId !== skillId)) return false;
+    const skill = skillsById?.get(connection.skillId);
+    return (!abnormal || !clientEntryReady(connection, skill))
+      && (!search || `${clientSkillName(skill)} ${connection.target} ${connection.path}`.toLocaleLowerCase().includes(search));
+  });
 }
 export function clientSelectionRange(selected: readonly string[], filteredIds: readonly string[], anchorId: string | undefined, targetId: string, checked: boolean, shift: boolean): string[] {
   const start = anchorId ? filteredIds.indexOf(anchorId) : -1, end = filteredIds.indexOf(targetId);
@@ -86,8 +96,9 @@ export function clientConnectDraft(value: unknown): ClientConnectDraft {
   const results = Array.isArray(raw.results) ? raw.results.filter((item): item is ConnectionResult => !!item && typeof item === 'object' && typeof item.id === 'string' && typeof item.label === 'string').map(item => ({ id: item.id, label: item.label, ...(typeof item.success === 'boolean' ? { success: item.success } : {}), ...(typeof item.error === 'string' ? { error: item.error } : {}) })) : undefined;
   return { query: typeof raw.query === 'string' ? raw.query : '', selectedIds: Array.isArray(raw.selectedIds) ? [...new Set(raw.selectedIds.filter((id): id is string => typeof id === 'string' && !!id))] : [], ...(typeof raw.anchorId === 'string' && raw.anchorId ? { anchorId: raw.anchorId } : {}), ...(results ? { results } : {}), ...(typeof raw.batchClient === 'string' ? { batchClient: raw.batchClient } : {}), ...(raw.resultSelectionApplied === true ? { resultSelectionApplied: true } : {}) };
 }
-export function clientUsageText(connection: ClientConnection): string {
+export function clientUsageText(connection: ClientConnection, targetNeedsCheck = false): string {
   if (!connection.usageConfirmation) return '未记录使用';
+  if (targetNeedsCheck) return '使用记录待核对';
   if (connection.usageStatus === 'current') return '已记录使用';
   if (connection.usageStatus === 'stale') return '使用记录已过期';
   return '使用记录待核对';

@@ -335,11 +335,11 @@ export default function WorkspaceApp({ startup = { basicMode: false } }: { start
     const pane: WorkspacePane = { id: typeof draft.outcomeTaskId === 'string' ? `outcome-${draft.outcomeTaskId}` : crypto.randomUUID(), kind: 'operation', title, skillId, state: { operation: kind, ...(clientId ? { clientId } : {}), ...(kind === 'task' ? { taskId: ((modal as { task?: { id?: string } }).task?.id) } : {}) } };
     void applyReply(api('workspace_open_pane', { pane, runtime: { ...draft, modal }, activate, parentPaneId })).finally(() => { if (taskId) openingTaskResults.current.delete(taskId); });
   }, [applyReply, focusPane, label]);
-  const goHome = useCallback((view = 'skills', clientId?: string) => {
+  const goHome = useCallback((view = 'skills', clientId?: string, clientSkillId?: string) => {
     const owner = current.current.windows.find(window => window.label === label);
     const home = owner?.panes.find(pane => pane.kind === 'home');
     if (!home) return;
-    focusPane(home.id, { view, ...(clientId ? { clientId } : {}) });
+    focusPane(home.id, { view, ...(clientId ? { clientId, clientSkillId } : {}) });
   }, [focusPane, label]);
   const movePane = useCallback(async (id: string, point?: ScreenPoint, returnToMain = false) => {
     moving.current.add(id); setMovingIds(new Set(moving.current));

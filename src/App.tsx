@@ -647,7 +647,7 @@ export default function SessionApp() {
   const [commitMessage, setCommitMessage] = useState(seed('commitMessage', ''));
   const [previewFile, setPreviewFile] = useState(seed('previewFile', ''));
   const [activeClient, setActiveClient] = useState(seed('activeClient', pane.state.clientId || 'codex'));
-  const [clientSkillId, setClientSkillId] = useState(seed('clientSkillId', ''));
+  const [clientSkillId, setClientSkillId] = useState(seed('clientSkillId', pane.state.view === 'clients' ? pane.state.clientSkillId || '' : ''));
   const [editorPath, setEditorPath] = useState('');
   const editorInitialized = useRef(false);
   const [uiTheme, setUiTheme] = useState<UiTheme>('light');
@@ -835,7 +835,7 @@ export default function SessionApp() {
     const revision = pane.state.focusRevision || 0;
     if (revision <= lastFocusRevision.current) return;
     lastFocusRevision.current = revision;
-    if (pane.kind === 'home' && pane.state.view) setLocalView(pane.state.view as View);
+    if (pane.kind === 'home' && pane.state.view) setLocalView(pane.state.view as View, pane.state.clientSkillId);
     if (pane.kind === 'home' && pane.state.clientId) setActiveClient(pane.state.clientId);
     if (pane.kind === 'detail' && ['docs', 'files', 'source'].includes(pane.state.section || '')) {
       const section = pane.state.section as 'docs' | 'files' | 'source';
@@ -845,14 +845,13 @@ export default function SessionApp() {
       }
       setTab(section);
     }
-  }, [pane.kind, pane.state.view, pane.state.clientId, pane.state.section, pane.state.focusRevision]);
+  }, [pane.kind, pane.state.view, pane.state.clientId, pane.state.clientSkillId, pane.state.section, pane.state.focusRevision]);
   const selected = displaySkills.find(skill => skill.id === selectedId);
   const showClientSkills = (isHome && view === 'clients') || modal?.kind === 'client-connect';
   const scopedClientSkill = showClientSkills && clientSkillId ? displaySkills.find(skill => skill.id === clientSkillId) : undefined;
   const localSkills = useMemo(() => showClientSkills ? state.skills.filter(skill => skill.localPath) : EMPTY.skills, [showClientSkills, state.skills]);
   const homeSkills = isHome ? state.skills : EMPTY.skills;
   const libraryConnections = isHome && view === 'skills' && libraryMode !== 'details' ? state.connections : EMPTY.connections;
-  const skillClients = useMemo(() => indexSkillClients(libraryConnections), [libraryConnections]);
   const navigationCounts = useMemo(() => libraryNavigationCounts(homeSkills), [homeSkills]);
   const libraryTotals = useMemo(() => libraryCounts(homeSkills, isHome ? state.sources : EMPTY.sources), [homeSkills, isHome, state.sources]);
   const categories = state.settings.categories || [];
@@ -860,6 +859,7 @@ export default function SessionApp() {
   const categoryTitle = categoryFilter === 'all' ? '全部 Skills' : categoryFilter === 'favorites' ? '收藏' : categoryFilter === 'uncategorized' ? '未分类' : categories.find(category => category.id === categoryFilter)?.name || '分类已不存在';
   const librarySkills = isHome ? displaySkills : EMPTY.skills;
   const libraryById = useMemo(() => new Map(librarySkills.map(skill => [skill.id, skill])), [librarySkills]);
+  const skillClients = useMemo(() => indexSkillClients(libraryConnections, libraryById), [libraryConnections, libraryById]);
   const categoryTotal = navigationCounts.categories.get(categoryFilter) ?? 0;
   const libraryQueryKey = JSON.stringify([query, filter, statusFilter, librarySort, libraryPageSize, categoryFilter, readingRefresh]);
   const searchLibrary = useMemo(() => createLibrarySearch(librarySkills), [librarySkills]);
@@ -1438,7 +1438,7 @@ export default function SessionApp() {
       setActiveClient(client);
       setLocalView('clients', skillId);
     } else {
-      sessionRef.current.goHome('clients', client);
+      sessionRef.current.goHome('clients', client, skillId);
     }
   }
   function renderSkillClients(skill: Skill) {
@@ -1577,9 +1577,9 @@ export default function SessionApp() {
   captureRef.current = () => ({ view, toolsVisited, commandResourceRequest, toolPanelDraft: toolPanelDraft.current, resourceLibraryDraft: resourceLibraryDraftRef.current, sceneDraft: sceneDraft.current, viewScrollPositions: { ...viewScrollPositions.current }, filter, query, libraryPage, libraryMode, librarySort, libraryPageSize, readingRefresh, libraryReading: readingRef.current, statusFilter, categoryFilter, categoryName, categoryDraftColor, checkedSkills, detailOpen, selectedId, tab, version, documentPath: documentPath ?? null, documentCommit, documentLocal, documentCacheKey: docKey, documentValue: doc, files, runtimeFiles, fileContent, inventoryFailed, uploadSource, uploadBranch, uploadPath, trimOptional, transferResult, localImportDraft: localImportDraft.current, skillRelocationDraft: skillRelocationDraft.current, scanPath, scanResult, scanSelected, githubUrl, associateSource, associateSkill, targetPath, destinationChoice, selectedFiles, runtimeConsent, commitMessage, previewFile, activeClient, clientSkillId, modal, exportLeaseSkillId: exportLeaseSkillId.current, inFlightExportSelection: inFlightExportSelection.current, originPaneId: session.initialDraft.originPaneId || pane.id, expandedSections: captureFolds(), historyDraft: historyDraft.current, externalManagementDraft: externalManagementDraft.current, clientConnectDraft: clientConnectDraft.current, storageDraft: storageDraft.current, networkDraft: networkDraft.current, settingsOutline, settingsSection, autoMatchFeedback, deferredModal: deferredModal.current, pendingTaskIntents: Object.fromEntries(pendingTaskIntents.current), pendingTaskIds: [...startedTasks.current], scrollTop: scrollTop.current, outlineExpanded });
   const hasDetailNavigation = detailVisible && !!selected;
   const navigation = useMemo<PaneNavigationPatch>(() => ({
-    ...(isHome ? { view, ...(view === 'clients' ? { clientId: activeClient } : {}) } : pane.kind !== 'history' ? { outlineExpanded } : {}),
+    ...(isHome ? { view, ...(view === 'clients' ? { clientId: activeClient, clientSkillId: clientSkillId || null } : {}) } : pane.kind !== 'history' ? { outlineExpanded } : {}),
     ...(hasDetailNavigation ? { section: tab, ...(tab === 'docs' ? { documentPath: documentPath ?? null, documentVersion: version } : {}) } : {}),
-  }), [isHome, pane.kind, view, activeClient, outlineExpanded, hasDetailNavigation, tab, documentPath, version]);
+  }), [isHome, pane.kind, view, activeClient, clientSkillId, outlineExpanded, hasDetailNavigation, tab, documentPath, version]);
   const renderedFocusRevision = lastFocusRevision.current;
   const canCaptureNavigation = ready && visited && session.owned;
   useLayoutEffect(() => {
@@ -1762,7 +1762,7 @@ export default function SessionApp() {
                 <div className="section-caption"><strong data-outline-key="clients" data-outline-label="客户端连接">本机调用验证与客户端连接</strong><Button variant="ghost" onClick={() => setView('clients')}><Link2 size={14} />管理连接</Button></div>
                 {!selectedConnections.length ? <p className="muted small-text">尚无此 Skill 的客户端接入记录。</p> : selectedConnections.map(connection => {
                   const client = CLIENTS.find(item => item.id === connection.client);
-                  const ready = clientEntryReady(connection);
+                  const ready = clientEntryReady(connection, selected);
                   return <div className="connection-summary" key={connection.id}>
                     <Monitor size={16} aria-hidden="true" />
                     <span>

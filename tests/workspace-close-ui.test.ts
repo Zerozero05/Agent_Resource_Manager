@@ -57,7 +57,7 @@ async function mount(failSave = false, options: { snapshot?: Record<string, unkn
   const fixture = {
     panes: [] as WorkspacePane[],
     onCheckCompletion: undefined as unknown as (stamp: CheckCompletionStamp | null) => Promise<void>,
-    session: undefined as unknown as { pane: WorkspacePane; initialDraft: Record<string, unknown>; openDetail: (skill: { id: string; name: string }, section: 'docs' | 'files' | 'source') => void; requestStorageRestart: (id: string) => Promise<void>; managerSnapshot: { stateRevision?: number; settings?: { marker?: string }; maintenance?: { automaticAllowed?: boolean } }; acceptSnapshot: (snapshot: unknown) => void },
+    session: undefined as unknown as { pane: WorkspacePane; initialDraft: Record<string, unknown>; goHome: (view?: string, clientId?: string, clientSkillId?: string) => void; openDetail: (skill: { id: string; name: string }, section: 'docs' | 'files' | 'source') => void; requestStorageRestart: (id: string) => Promise<void>; managerSnapshot: { stateRevision?: number; settings?: { marker?: string }; maintenance?: { automaticAllowed?: boolean } }; acceptSnapshot: (snapshot: unknown) => void },
     tasks: { tasks: [], run: async (_label: string, action: string, args: Record<string, unknown>, _origin: unknown, foreground: boolean) => {
       if (!options.snapshot) throw new Error('Window closure must not run a resource task');
       taskCalls.push({ action, args, foreground });
@@ -108,6 +108,18 @@ for (const label of ['main', 'detached']) {
     assert.equal(fixture.session().managerSnapshot.settings?.marker, 'updated');
   });
 }
+
+test('detail navigation sends the exact Skill to the home pane of its own window', async () => {
+  const workspace: WindowWorkspace = { label: 'detached', activePaneId: 'detail', panes: [
+    { id: 'home-detached', kind: 'home', state: {} },
+    { id: 'detail', kind: 'detail', skillId: 'alpha', state: { section: 'source' } },
+  ] };
+  const f = await mount(false, { workspace });
+  await act(async () => f.session().goHome('clients', 'codex', 'alpha'));
+  assert.deepEqual(f.calls.find(call => call.action === 'workspace_focus_pane'), {
+    action: 'workspace_focus_pane', paneId: 'home-detached', view: 'clients', clientId: 'codex', clientSkillId: 'alpha',
+  });
+});
 
 for (const event of ['state-changed', 'read-context-changed']) {
   test(`a late ${event} subscription catches missed updates without delaying initial display`, async () => {

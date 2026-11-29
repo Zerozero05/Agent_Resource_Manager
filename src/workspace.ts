@@ -3,11 +3,11 @@ export const PANE_KINDS = ['home', 'detail', 'operation', 'runtime', 'export', '
 export type PaneKind = typeof PANE_KINDS[number];
 export type PaneNavigationState = {
   section?: string; documentPath?: string; documentVersion?: 'installed' | 'latest';
-  view?: string; clientId?: string; taskId?: string; operation?: string;
+  view?: string; clientId?: string; clientSkillId?: string; taskId?: string; operation?: string;
   focusRevision?: number;
   scrollTop?: number; outlineExpanded?: boolean; expandedSections?: string[]; reviewRequired?: boolean;
 };
-export type PaneNavigationPatch = Omit<PaneNavigationState, 'documentPath'> & { documentPath?: string | null };
+export type PaneNavigationPatch = Omit<PaneNavigationState, 'documentPath' | 'clientSkillId'> & { documentPath?: string | null; clientSkillId?: string | null };
 export type WorkspacePane = { id: string; kind: PaneKind; title?: string; skillId?: string; state: PaneNavigationState };
 export type WindowBounds = { x?: number; y?: number; width: number; height: number; maximized?: boolean };
 export type SplitView = { rightPaneId: string; ratio: number };
@@ -30,6 +30,7 @@ export function navigationState(value: unknown): PaneNavigationState {
   const raw = record(value); const state: PaneNavigationState = {};
   for (const key of ['section', 'documentPath', 'view', 'clientId', 'taskId', 'operation'] as const) { const item = text(raw[key], key === 'documentPath' ? 1024 : 200); if (item) state[key] = item; }
   if (raw.documentVersion === 'installed' || raw.documentVersion === 'latest') state.documentVersion = raw.documentVersion;
+  if (state.view === 'clients' && state.clientId && typeof raw.clientSkillId === 'string' && raw.clientSkillId.trim() && raw.clientSkillId.length <= 200) state.clientSkillId = raw.clientSkillId;
   if (typeof raw.focusRevision === 'number' && Number.isSafeInteger(raw.focusRevision) && raw.focusRevision > 0) state.focusRevision = raw.focusRevision;
   if (typeof raw.scrollTop === 'number' && Number.isFinite(raw.scrollTop)) state.scrollTop = Math.max(0, raw.scrollTop);
   if (typeof raw.outlineExpanded === 'boolean') state.outlineExpanded = raw.outlineExpanded;

@@ -5,7 +5,7 @@ import type { PaneNavigationPatch, WorkspacePane } from './workspace';
 export type SessionDraft = Record<string, unknown>;
 export type SessionNavigation = { focusRevision: number; state: PaneNavigationPatch };
 export type SessionBridge = { capture: () => SessionDraft; captureNavigation: () => SessionNavigation | undefined; flush: () => Promise<boolean>; sidebar?: { expanded: boolean; toggle: () => void } };
-export type PaneFocusNavigation = { view?: string; clientId?: string; section?: string };
+export type PaneFocusNavigation = { view?: string; clientId?: string; clientSkillId?: string; section?: string };
 export type WorkspaceSession = {
   pane: WorkspacePane;
   active: boolean;
@@ -23,7 +23,7 @@ export type WorkspaceSession = {
   openHistory: () => void;
   openOperation: (modal: unknown, draft: SessionDraft, title: string, skillId?: string) => void;
   updateNavigation: (id: string, patch: PaneNavigationPatch) => void;
-  goHome: (view?: string, clientId?: string) => void;
+  goHome: (view?: string, clientId?: string, clientSkillId?: string) => void;
   closePane: (id: string) => void;
   focusPane: (id: string, navigation?: PaneFocusNavigation) => void;
   requestStorageRestart: (previewId: string) => Promise<void>;

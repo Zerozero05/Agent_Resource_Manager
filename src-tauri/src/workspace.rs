@@ -216,6 +216,18 @@ fn identifier(value: &Value, key: &str) -> Result<String, String> {
         .map(str::to_owned)
         .ok_or_else(|| format!("Invalid {key}"))
 }
+fn client_skill_scope(state: &Value) -> Option<&str> {
+    state["clientSkillId"].as_str().filter(|id| {
+        state["view"] == "clients"
+            && matches!(
+                state["clientId"].as_str(),
+                Some("codex" | "claude" | "cursor")
+            )
+            && !id.trim().is_empty()
+            && id.encode_utf16().count() <= 200
+    })
+}
+
 fn pane(value: &Value, label: &str, restored: bool) -> Result<Value, String> {
     let id = identifier(value, "id")?;
     let kind = value["kind"]
@@ -250,6 +262,11 @@ fn pane(value: &Value, label: &str, restored: bool) -> Result<Value, String> {
         .filter(|revision| *revision > 0 && *revision <= 9_007_199_254_740_991)
     {
         result["state"]["focusRevision"] = json!(revision);
+    }
+    if kind == "home" {
+        if let Some(scope) = client_skill_scope(&value["state"]) {
+            result["state"]["clientSkillId"] = json!(scope);
+        }
     }
     if let Some(n) = value["state"]["scrollTop"]
         .as_f64()
@@ -294,21 +311,32 @@ fn focus_navigation(pane: &mut Value, request: &Value, revision: u64) {
     if pane["kind"] != "home" {
         return;
     }
-    if let Some(view) = request["view"].as_str().filter(|view| {
+    let view = request["view"].as_str().filter(|view| {
         matches!(
             *view,
             "dashboard" | "resources" | "skills" | "tools" | "changes" | "clients" | "settings"
         )
-    }) {
+    });
+    let client = request["clientId"]
+        .as_str()
+        .filter(|client| matches!(*client, "codex" | "claude" | "cursor"));
+    if let Some(view) = view {
         pane["state"]["view"] = json!(view);
         pane["state"]["focusRevision"] = json!(revision);
     }
-    if let Some(client) = request["clientId"]
-        .as_str()
-        .filter(|client| matches!(*client, "codex" | "claude" | "cursor"))
-    {
+    if let Some(client) = client {
         pane["state"]["clientId"] = json!(client);
         pane["state"]["focusRevision"] = json!(revision);
+    }
+    if view.is_some() || client.is_some() {
+        if let Some(scope) = client_skill_scope(request) {
+            pane["state"]["clientSkillId"] = json!(scope);
+        } else {
+            pane["state"]
+                .as_object_mut()
+                .unwrap()
+                .remove("clientSkillId");
+        }
     }
 }
 fn bounds(value: &Value) -> Option<Value> {
@@ -2723,6 +2751,29 @@ mod tests {
             .get("reviewRequired")
             .is_none());
     }
+    #[test]
+    fn client_skill_focus_survives_restoring_home_and_clears_when_leaving_its_scope() {
+        let mut target = home("main");
+        let route = json!({"view":"clients","clientId":"codex","clientSkillId":"exact-skill"});
+        focus_navigation(&mut target, &route, 3);
+        assert_eq!(
+            pane(&target, "main", true).unwrap()["state"]["clientSkillId"],
+            "exact-skill"
+        );
+        for request in [
+            json!({"clientId":"cursor"}),
+            json!({"view":"clients","clientId":"codex"}),
+            json!({"view":"skills"}),
+        ] {
+            focus_navigation(&mut target, &request, 4);
+            assert!(target["state"].get("clientSkillId").is_none());
+            focus_navigation(&mut target, &route, 5);
+        }
+        let mut detail = json!({"kind":"detail","state":{}});
+        focus_navigation(&mut detail, &route, 6);
+        assert_eq!(detail["state"], json!({}));
+    }
+
     #[test]
     fn focus_navigation_restores_home_context_without_a_generic_cross_window_update() {
         let mut target = home("workspace-child");

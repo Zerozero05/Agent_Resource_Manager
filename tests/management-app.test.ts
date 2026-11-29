@@ -149,7 +149,7 @@ test('a shared workbench captures only the current client or inline detail navig
   assert.deepEqual(current(), { view: 'skills', section: 'files', scrollTop: 0 });
   await click(f.pane().querySelector('button.nav-item[aria-label="客户端"]')!);
   await click([...f.pane().querySelectorAll('.client-tabs button')].find(item => item.textContent?.startsWith('Claude Code'))!);
-  assert.deepEqual(current(), { view: 'clients', clientId: 'claude', scrollTop: 0 });
+  assert.deepEqual(current(), { view: 'clients', clientId: 'claude', clientSkillId: null, scrollTop: 0 });
   assert.equal(bridge.capture().tab, 'files', 'the inline detail remains in the window runtime draft');
 });
 
@@ -368,8 +368,31 @@ test('Skill source rows use entry health and navigate to the chosen client witho
   assert.equal(codex.closest('.connection-summary')?.querySelector('.badge.amber')?.textContent, '入口待处理');
   const calls = f.calls.length;
   await click(claude);
-  assert.deepEqual(f.homeNavigation, [['clients', 'claude']]);
+  assert.deepEqual(f.homeNavigation, [['clients', 'claude', 'alpha']]);
   assert.equal(f.calls.length, calls);
+  assert.equal(JSON.stringify(f.state), f.original);
+});
+
+test('workbench receives the exact client Skill scope from a detail and can explicitly return to all connections', async () => {
+  const current = snapshot();
+  const state = { ...current, skills: current.skills.map(skill => ({ ...skill, displayName: '同名' })), connections: [
+    { id: 'previous', skillId: 'alpha', client: 'codex', kind: 'link', path: 'D:/client/old', target: 'D:/previous/alpha', health: 'ready', linked: true, usageConfirmation: { client: 'codex', confirmedAt: '2026-11-01', contentFingerprint: 'old' }, usageStatus: 'current' },
+    { id: 'other', skillId: 'beta', client: 'codex', kind: 'link', path: 'D:/client/b', target: 'D:/synthetic/beta', health: 'ready', linked: true },
+  ] } as unknown as ReturnType<typeof snapshot>;
+  const f = await fixture({ state });
+  const skillButton = f.pane().querySelector('[data-skill-id="alpha"] .skill-client-link')!;
+  assert.equal(skillButton.getAttribute('data-attention'), 'true');
+  await f.updatePaneState({ view: 'clients', clientId: 'codex', clientSkillId: 'alpha', focusRevision: 1 });
+  const ids = () => [...f.pane().querySelectorAll('[data-client-connection]')].map(row => row.getAttribute('data-client-connection'));
+  assert.deepEqual(ids(), ['previous']);
+  assert.equal(f.pane().querySelector('.client-rows .badge')?.textContent, '入口待处理');
+  assert.equal(f.pane().querySelector('.client-usage-state')?.textContent, '使用记录待核对');
+  await click(f.pane().querySelector('[data-client-menu="previous"]')!);
+  assert.equal(button(f.pane(), '记录我已使用当前内容').disabled, true);
+  assert.equal(f.bridges.get('home-0')!.captureNavigation()?.state.clientSkillId, 'alpha');
+  await click(button(f.pane(), '查看此客户端的全部连接'));
+  assert.deepEqual(ids(), ['previous', 'other']);
+  assert.equal(f.bridges.get('home-0')!.captureNavigation()?.state.clientSkillId, null);
   assert.equal(JSON.stringify(f.state), f.original);
 });
 

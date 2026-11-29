@@ -37,11 +37,25 @@ test('client rows search current-client full paths and abnormal state without ch
 test('library index groups registered client paths and retains mixed entry health for each exact skill', () => {
   const rows = [connection({ id: 'legacy', client: 'other-client', health: undefined }), connection({ id: 'broken', health: 'missing' }),
     connection({ id: 'direct', kind: 'direct', linked: false }), connection({ id: 'different-skill', skillId: 'two', client: 'cursor' })];
-  const index = indexSkillClients(rows);
+  const index = indexSkillClients(rows, new Map(skills.map(skill => [skill.id, skill])));
   assert.deepEqual(index.get('one'), [{ client: 'codex', ready: 1, attention: 1 }, { client: 'other-client', ready: 0, attention: 1 }]);
   assert.deepEqual(index.get('two'), [{ client: 'cursor', ready: 1, attention: 0 }]);
   assert.deepEqual(clientConnectionRows(skills, rows, 'codex', '', true, 'one').map(item => item.id), ['broken']);
   assert.deepEqual(clientConnectionRows(skills, rows, 'codex', '', false, 'two'), []);
+});
+
+test('a cached ready link to the old source needs review without reclassifying direct, copied or unknown entries', () => {
+  const skill = { id: 'one', name: 'renamed', localPath: 'D:/Skills/renamed' };
+  const rows = [
+    connection({ id: 'old', kind: 'link' }),
+    connection({ id: 'new', kind: 'link', target: '\\\\?\\D:\\SKILLS\\renamed\\' }),
+    ...['direct', 'copy', undefined].map((kind, id) => connection({ id: String(id), kind })),
+  ];
+  const original = JSON.stringify(rows);
+  const index = indexSkillClients(rows, new Map([[skill.id, skill]]));
+  assert.deepEqual(index.get('one'), [{ client: 'codex', ready: 4, attention: 1 }]);
+  assert.deepEqual(clientConnectionRows([skill], rows, 'codex', '', true, 'one').map(row => row.id), ['old']);
+  assert.equal(JSON.stringify(rows), original);
 });
 
 test('runtime drafts and current-content usage labels retain distinct meanings', () => {
