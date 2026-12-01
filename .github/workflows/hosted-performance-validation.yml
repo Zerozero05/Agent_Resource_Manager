@@ -1,20 +1,20 @@
-name: Verify three native workloads on one hosted Windows machine (88ee2ab)
+name: Measure native check overlap on Windows (5291954)
 on: create
 permissions:
   contents: read
   actions: read
 env:
-  CANDIDATE_RUN_ID: '46290439338'
-  CANDIDATE_JOB_ID: '141432592598'
-  CANDIDATE_SOURCE: 88ee2ab223d792afc2c7d252fedf7201d7da62c5
-  CANDIDATE_ARTIFACT: Agent_Resource_Manager_v0.3.0-dev.1_windows_x64_candidate_88ee2ab223d792afc2c7d252fedf7201d7da62c5
-  CANDIDATE_ARTIFACT_ID: '15321813385'
-  CANDIDATE_SHA256: 'c109cfa5a881db0a9aa299f228e9863fe956953770476944bb95c8e9e4f5cb31'
-  CANDIDATE_ARCHIVE_SHA256: '5e8c9e5d4078ba358e28516f780e24ff3e8ef6bc7c9e9567ac87024b29660c12'
-  CANDIDATE_BUILD_INFO_SHA256: 'd1725cb6715dd07dbbe7535aa53221fef2fa77661dc12f47a6dff9eff2ace58e'
+  CANDIDATE_RUN_ID: '46660294949'
+  CANDIDATE_JOB_ID: '142687711015'
+  CANDIDATE_SOURCE: 529195466813dba8dd6197d67493bbc577d2a2f7
+  CANDIDATE_ARTIFACT: Agent_Resource_Manager_v0.3.0-dev.1_windows_x64_candidate_529195466813dba8dd6197d67493bbc577d2a2f7
+  CANDIDATE_ARTIFACT_ID: '15494413481'
+  CANDIDATE_SHA256: '3267a430e5b7bb7bed4d7932c64a09b01d1658a3ad745a983188917b557a6e6e'
+  CANDIDATE_ARCHIVE_SHA256: 'f79a273331c35d9062eec0ef249fdd5acf7005ce9b03f6f044b1c2776372251a'
+  CANDIDATE_BUILD_INFO_SHA256: '9af6b89aa681f5e31c5104445c38437f80811639a85edc97974f5463adf05d1d'
 jobs:
   measure:
-    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-combined-88ee2ab-20261201-r2' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
+    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-check-5291954-20261201' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
     runs-on: windows-latest
     timeout-minutes: 50
     defaults:
@@ -45,7 +45,7 @@ jobs:
           if (Get-Process -Name 'agent-resource-manager','skill-manager' -ErrorAction SilentlyContinue) { throw 'Expected no existing manager in the isolated runner.' }
           $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN_ID" | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $run.head_sha -cne $env:CANDIDATE_SOURCE -or $run.run_attempt -ne 1 -or
-              $run.head_branch -cne 'codex/qa-candidate-88ee2ab-20261130' -or
+              $run.head_branch -cne 'codex/qa-menu-outline-5291954-20261201' -or
               $run.path -cne '.github/workflows/check.yml' -or $run.event -cne 'push' -or
               $run.status -cne 'completed' -or $run.conclusion -cne 'success') { throw 'Wrong or unsuccessful candidate build identity.' }
           $job = gh api "repos/$env:GITHUB_REPOSITORY/actions/jobs/$env:CANDIDATE_JOB_ID" | ConvertFrom-Json
@@ -73,7 +73,7 @@ jobs:
           $info | Add-Member -NotePropertyName originalBuildInfoSha256 -NotePropertyValue $originalBuildInfoSha256
           $info | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $candidate 'BUILD_INFO.native-validation.json') -Encoding utf8NoBOM
           Write-Output "Verified $($info.sourceCommit) $digest in run $($info.workflowRunId), job $($job.id)"
-      - name: Measure check, download, and update in separate native sessions
+      - name: Measure native check load in its own session
         timeout-minutes: 45
         run: |
           $candidate = Join-Path $env:RUNNER_TEMP 'arm-native-performance'
@@ -85,7 +85,7 @@ jobs:
           New-Item -ItemType Directory -Path $resourceRoot | Out-Null
           $audit = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'arm-native-performance-evidence')
           $sequence = @()
-          foreach ($kind in @('check','download','update')) {
+          foreach ($kind in @('check')) {
             $out = New-Item -ItemType Directory -Path (Join-Path $audit.FullName $kind)
             $record = [ordered]@{ workload=$kind; nativeExitCode=$null; normalExits=$null; reportReady=$false; error=$null }
             try {
@@ -95,20 +95,6 @@ jobs:
               $arguments = @('--suite', 'loads', '--load-kind', $kind, '--sample-overlap', 'true', '--accessibility-input',
                 '--candidate', (Join-Path $candidate 'agent-resource-manager.exe'),
                 '--candidate-build-info', (Join-Path $candidate 'BUILD_INFO.native-validation.json'))
-              if ($kind -ceq 'download') {
-                $specification = Join-Path $env:RUNNER_TEMP 'pinned-agent-reach-download.json'
-                [ordered]@{repository='Panniantong/Agent-Reach'; tag='v1.6.0'; releaseId=421526768; assetId=668240314;
-                  assetName='agent-reach.zip'; assetBytes=676536} | ConvertTo-Json -Compress |
-                  Set-Content -LiteralPath $specification -Encoding utf8NoBOM
-                $arguments += @('--download-spec', $specification, '--popup-select', 'true')
-              }
-              if ($kind -ceq 'update') {
-                $generated = & node --input-type=module -e "import {createNativeLoadFixture, MAX_NATIVE_UPDATE_FIXTURES} from './scripts/performance-load-fixture.mjs'; import {join} from 'node:path'; const manifestPaths=[]; for(let index=0;index<MAX_NATIVE_UPDATE_FIXTURES;index++){ const f=await createNativeLoadFixture(); manifestPaths.push(join(f.root,'load-fixture.json')); } console.log(JSON.stringify(manifestPaths));"
-                if ($LASTEXITCODE -ne 0) { throw 'Could not prepare independent synthetic update fixtures.' }
-                $manifests = @($generated | ConvertFrom-Json)
-                if ($manifests.Count -ne 36 -or @($manifests | Sort-Object -Unique).Count -ne 36) { throw 'The exact update fixture count was not created.' }
-                foreach ($manifest in $manifests) { $arguments += @('--stage-fixture', $manifest) }
-              }
               $before = @(Get-ChildItem -LiteralPath $root -Directory -Filter 'uia-performance-*' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName)
               $PSNativeCommandUseErrorActionPreference = $false
               & node scripts/verify-uia-performance.mjs @arguments
@@ -154,7 +140,7 @@ jobs:
             $record | ConvertTo-Json -Compress
           }
           exit 0
-      - name: Recompute original P95 and bounded tolerance from raw evidence
+      - name: Replay check-only original P95 and bounded tolerance from raw evidence
         if: ${{ always() }}
         run: |
           $audit = Join-Path $env:RUNNER_TEMP 'arm-native-performance-evidence'
@@ -168,19 +154,23 @@ jobs:
           $combined | Set-Content -LiteralPath (Join-Path $audit 'combined-report.json') -Encoding utf8NoBOM
           $result = $combined | ConvertFrom-Json
           Write-Output "Original P95: $($result.originalP95). Limited tolerance: $($result.limitedTolerance)."
-          foreach ($kind in @('check','download','update')) {
-            $workload = $result.workloads.$kind
-            if ($workload.sampleOverlap.acceptedInputs -ne 400) { throw "Expected 400 verified overlap inputs for $kind." }
-            foreach ($category in @('search','filter','tab','document')) {
-              if ($workload.sampleOverlap.categories.$category.count -ne 100) { throw "Expected 100 verified $category overlap inputs for $kind." }
-            }
+          if ($verifierExit -ne 2 -or $result.status -cne 'incomplete' -or $result.reasons.Count -ne 0 -or
+              ($result.missingWorkloads -join ',') -cne 'download,update' -or $sequence.Count -ne 1 -or $sequence[0].workload -cne 'check') {
+            throw 'Expected one verified check-only audit; other workloads were not requested.'
           }
-          if ($verifierExit -ne 0 -or $result.status -cne 'passed') { throw 'The combined native results did not pass both existing thresholds. See combined-report.json.' }
+          $check = $result.workloads.check
+          if ($check.sampleOverlap.acceptedInputs -ne 400) { throw 'Expected all 400 inputs with verified check overlap.' }
+          foreach ($category in @('search','filter','tab','document')) {
+            if ($check.sampleOverlap.categories.$category.count -ne 100) { throw "Expected 100 verified $category interactions." }
+          }
+          $check | ConvertTo-Json -Depth 16 | Set-Content -LiteralPath (Join-Path $audit 'check-only-report.json') -Encoding utf8NoBOM
+          Write-Output "Check-only original target: $($check.originalP95). Limited tolerance: $($check.limitedTolerance)."
+          if ($check.originalP95 -cne 'passed' -or $check.limitedTolerance -cne 'passed') { throw 'See check-only-report.json for the original and tolerance verdicts.' }
       - name: Upload only synthetic measurement audit evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, Node 24
         with:
-          name: Agent_Resource_Manager_native_combined_${{ github.run_id }}_${{ github.run_attempt }}
+          name: Agent_Resource_Manager_native_check_${{ github.run_id }}_${{ github.run_attempt }}
           path: ${{ runner.temp }}/arm-native-performance-evidence/
           if-no-files-found: warn
           retention-days: 14
