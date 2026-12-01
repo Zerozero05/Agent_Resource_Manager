@@ -1,0 +1,292 @@
+name: Independently calibrate the native GitHub empty result on the Windows candidate
+on: create
+permissions:
+  contents: read
+  actions: read
+env:
+  CANDIDATE_RUN_ID: '46290439338'
+  CANDIDATE_BRANCH: 'codex/qa-candidate-88ee2ab-20261130'
+  CANDIDATE_SOURCE: '88ee2ab223d792afc2c7d252fedf7201d7da62c5'
+  CANDIDATE_ARTIFACT: 'Agent_Resource_Manager_v0.3.0-dev.1_windows_x64_candidate_88ee2ab223d792afc2c7d252fedf7201d7da62c5'
+  CANDIDATE_ARTIFACT_ID: '15321813385'
+  CANDIDATE_SHA256: 'c109cfa5a881db0a9aa299f228e9863fe956953770476944bb95c8e9e4f5cb31'
+  CANDIDATE_ARCHIVE_SHA256: '5e8c9e5d4078ba358e28516f780e24ff3e8ef6bc7c9e9567ac87024b29660c12'
+  CANDIDATE_BUILD_INFO_SHA256: 'd1725cb6715dd07dbbe7535aa53221fef2fa77661dc12f47a6dff9eff2ace58e'
+  FIRST_SEARCH_RUN_ID: '46613732756'
+  FIRST_SEARCH_ARTIFACT_ID: '15469218923'
+  FIRST_SEARCH_SHA256: 'ded5035bfd63f7288214c122e1543d4f23e6da94bb63bd616d99310401f10749'
+  FIRST_SEARCH_ARCHIVE_SHA256: '1f232514feb8b09a2234826df9c3d30ef1d529c810eb7bf1c6346c378ade0dc0'
+  FIRST_SEARCH_FIXTURE_SHA256: 'bd3bb8c680b1b7578d376583ab4b416c88ee47b66ae66b813bee455ca31ba3a1'
+  FIRST_SEARCH_EDIT_BOUNDS: '411,366,214,52'
+  FIRST_SEARCH_RESULT_BOUNDS: '429,670,343,31'
+jobs:
+  references:
+    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-narrow-detail-88ee2ab-20261201-r5' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Verify hosted runner and exact candidate provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $expectedCandidateName = "Agent_Resource_Manager_v0.3.0-dev.1_windows_x64_candidate_$env:CANDIDATE_SOURCE"
+          if ($env:CANDIDATE_ARTIFACT -cne $expectedCandidateName -or
+              $env:CANDIDATE_ARTIFACT_ID -cnotmatch '^[0-9]+$' -or $env:CANDIDATE_SHA256 -cnotmatch '^[0-9a-f]{64}$' -or
+              $env:CANDIDATE_ARCHIVE_SHA256 -cnotmatch '^[0-9a-f]{64}$' -or
+              $env:CANDIDATE_BUILD_INFO_SHA256 -cnotmatch '^[0-9a-f]{64}$') {
+            throw 'Pin the independently verified candidate artifact ID, archive, executable and BUILD_INFO digests before reference generation.'
+          }
+          if ($env:FIRST_SEARCH_RUN_ID -cnotmatch '^[0-9]+$' -or $env:FIRST_SEARCH_ARTIFACT_ID -cnotmatch '^[0-9]+$' -or
+              $env:FIRST_SEARCH_SHA256 -cnotmatch '^[0-9a-f]{64}$' -or $env:FIRST_SEARCH_ARCHIVE_SHA256 -cnotmatch '^[0-9a-f]{64}$' -or
+              $env:FIRST_SEARCH_FIXTURE_SHA256 -cnotmatch '^[0-9a-f]{64}$' -or
+              $env:FIRST_SEARCH_EDIT_BOUNDS -cnotmatch '^\d+(,\d+){3}$' -or $env:FIRST_SEARCH_RESULT_BOUNDS -cnotmatch '^\d+(,\d+){3}$') {
+            throw 'Pin the independently verified, same-candidate first-search receipt and geometry before reference generation.'
+          }
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
+              -not [Environment]::UserInteractive -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0 -or
+              -not (Test-Path -LiteralPath 'D:\' -PathType Container)) { throw 'Expected a fresh hosted Windows interactive D-drive session.' }
+          if (Get-Process -Name 'agent-resource-manager','skill-manager' -ErrorAction SilentlyContinue) { throw 'Expected no existing manager in the isolated runner.' }
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN_ID" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.head_sha -cne $env:CANDIDATE_SOURCE -or $run.run_attempt -ne 1 -or
+              $run.head_branch -cne $env:CANDIDATE_BRANCH -or
+              $run.path -cne '.github/workflows/check.yml' -or $run.event -cne 'push' -or
+              $run.status -cne 'completed' -or $run.conclusion -cne 'success') { throw 'Wrong or unsuccessful candidate build identity.' }
+          $artifacts = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN_ID/artifacts" | ConvertFrom-Json
+          $match = @($artifacts.artifacts | Where-Object { $_.name -ceq $env:CANDIDATE_ARTIFACT -and -not $_.expired })
+          if ($LASTEXITCODE -ne 0 -or $match.Count -ne 1 -or $match[0].id -ne $env:CANDIDATE_ARTIFACT_ID -or
+              $match[0].digest -cne "sha256:$env:CANDIDATE_ARCHIVE_SHA256") { throw 'The exact Windows candidate artifact is missing.' }
+          $shortRun = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:FIRST_SEARCH_RUN_ID" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $shortRun.run_attempt -ne 1 -or $shortRun.status -cne 'completed' -or
+              $shortRun.conclusion -cne 'success') { throw 'The pinned same-candidate compact verification did not complete successfully.' }
+          $shortArtifact = gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:FIRST_SEARCH_ARTIFACT_ID" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $shortArtifact.expired -or $shortArtifact.workflow_run.id -ne $env:FIRST_SEARCH_RUN_ID -or
+              $shortArtifact.digest -cne "sha256:$env:FIRST_SEARCH_ARCHIVE_SHA256") {
+            throw 'The pinned compact receipt does not match the independently verified artifact.'
+          }
+          ./scripts/verify-native-uia.ps1 -CompileOnly
+          & pwsh.exe -NoProfile -NonInteractive -File './scripts/native-visual-input.ps1' -CompileOnly
+          if ($LASTEXITCODE -ne 0) { throw 'Visual helper did not pass its compile-only checks.' }
+          $candidate = Join-Path $env:RUNNER_TEMP 'arm-native-performance'
+          gh run download $env:CANDIDATE_RUN_ID --repo $env:GITHUB_REPOSITORY --name $env:CANDIDATE_ARTIFACT --dir $candidate
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Windows candidate download failed.' }
+          $exe = Join-Path $candidate 'agent-resource-manager.exe'
+          $source = Join-Path $candidate 'BUILD_INFO.json'
+          $originalBuildInfoSha256 = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($originalBuildInfoSha256 -cne $env:CANDIDATE_BUILD_INFO_SHA256) { throw 'The original BUILD_INFO.json does not match the independently verified digest.' }
+          $info = Get-Content -LiteralPath $source -Raw | ConvertFrom-Json
+          $digest = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -cne $env:CANDIDATE_SHA256 -or $info.executableSha256 -cne $digest -or
+              $info.sourceCommit -cne $env:CANDIDATE_SOURCE -or $info.workflowRunId -ne $env:CANDIDATE_RUN_ID -or
+              $info.workflowRunAttempt -ne 1 -or $info.repository -cne $env:GITHUB_REPOSITORY -or
+              $info.version -cne '0.3.0-dev.1') { throw 'Build provenance does not bind to the pinned executable.' }
+          $info | Add-Member -NotePropertyName buildMode -NotePropertyValue 'release'
+          $info | Add-Member -NotePropertyName originalBuildInfoSha256 -NotePropertyValue $originalBuildInfoSha256
+          $info | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $candidate 'BUILD_INFO.native-validation.json') -Encoding utf8NoBOM
+          Write-Output "Verified $($info.sourceCommit) $digest in run $($info.workflowRunId)"
+      - name: Generate owned synthetic ROI references only
+        id: generate
+        timeout-minutes: 18
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $candidate = Join-Path $env:RUNNER_TEMP 'arm-native-performance'
+          $exe = Join-Path $candidate 'agent-resource-manager.exe'
+          $buildInfo = Join-Path $candidate 'BUILD_INFO.native-validation.json'
+          $infoDigest = (Get-FileHash -LiteralPath $buildInfo -Algorithm SHA256).Hash.ToLowerInvariant()
+          $approved = 'D:\03_github_projects\Agent_Management\Agent_Resource_Manager\validation\manager-data'
+          $failure = Join-Path $env:RUNNER_TEMP 'arm-visual-reference-failure.json'
+          $stage = 'validate-hosted-desktop'
+          $desktop = $null
+          $referenceFrame = $null
+          $referenceError = $null
+          $driverFailure = $null
+          try {
+            Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class HostedReferenceDesktop {
+              [StructLayout(LayoutKind.Sequential)]
+              struct Rect { public int left, top, right, bottom; }
+              [DllImport("user32.dll")]
+              static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
+              [DllImport("user32.dll")]
+              static extern int GetSystemMetrics(int value);
+              [DllImport("user32.dll")]
+              static extern uint GetDpiForSystem();
+              [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", ExactSpelling = true)]
+              static extern bool SystemParametersInfo(uint action, uint parameter, out Rect area, uint update);
+              public static object Read() {
+                  IntPtr previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
+                  if (previous == IntPtr.Zero) throw new InvalidOperationException("Desktop DPI context is unavailable.");
+                  try {
+                      Rect area;
+                      // SPI_GETWORKAREA reads the usable desktop without changing display settings.
+                      if (!SystemParametersInfo(0x30, 0, out area, 0)) throw new InvalidOperationException("Desktop work area is unavailable.");
+                      return new {
+                          monitors=GetSystemMetrics(80), left=GetSystemMetrics(76), top=GetSystemMetrics(77),
+                          width=GetSystemMetrics(78), height=GetSystemMetrics(79), dpi=GetDpiForSystem(),
+                          workArea=new { left=area.left, top=area.top, right=area.right, bottom=area.bottom }
+                      };
+                  } finally {
+                      if (SetThreadDpiAwarenessContext(previous) == IntPtr.Zero) throw new InvalidOperationException("Desktop DPI context could not be restored.");
+                  }
+              }
+          }
+          '@
+            $desktop = [HostedReferenceDesktop]::Read()
+            $desktop | ConvertTo-Json -Depth 3 -Compress
+            if ($desktop.monitors -ne 1 -or $desktop.dpi -le 0) {
+              throw 'One hosted monitor with a readable DPI is required. No manager was launched.'
+            }
+            $left = [Math]::Max($desktop.left, $desktop.workArea.left)
+            $top = [Math]::Max($desktop.top, $desktop.workArea.top)
+            $right = [Math]::Min(($desktop.left + $desktop.width), $desktop.workArea.right)
+            $bottom = [Math]::Min(($desktop.top + $desktop.height), $desktop.workArea.bottom)
+            $width = [int][Math]::Ceiling(960 * $desktop.dpi / 96)
+            $height = [int][Math]::Ceiling(650 * $desktop.dpi / 96)
+            if ($width -gt ($right - $left) -or $height -gt ($bottom - $top)) {
+              throw 'The compact reference window does not fit the hosted desktop work area. No manager was launched.'
+            }
+            $referenceFrame = [ordered]@{
+              left=[Math]::Min(($left + 60), ($right - $width))
+              top=[Math]::Min(($top + 60), ($bottom - $height))
+              width=$width
+              height=$height
+              dpi=[int]$desktop.dpi
+            }
+            if ($referenceFrame.left -ne 60 -or $referenceFrame.top -ne 60 -or
+                $referenceFrame.width -ne 960 -or $referenceFrame.height -ne 650 -or $referenceFrame.dpi -ne 96) {
+              throw 'The hosted frame does not match the verified compact first-search geometry. No manager was launched.'
+            }
+            $firstSearch = [ordered]@{
+              runId = $env:FIRST_SEARCH_RUN_ID
+              artifactId = $env:FIRST_SEARCH_ARTIFACT_ID
+              sha256 = $env:FIRST_SEARCH_SHA256
+              datasetFingerprint = $env:FIRST_SEARCH_FIXTURE_SHA256
+              filteredSearchBounds = $env:FIRST_SEARCH_EDIT_BOUNDS
+              resultBounds = $env:FIRST_SEARCH_RESULT_BOUNDS
+            }
+            $stage = 'bind-verified-inputs'
+            if (Test-Path -LiteralPath $approved) { throw 'Expected a fresh synthetic visual reference root.' }
+            [IO.Directory]::CreateDirectory($approved) | Out-Null
+            if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:CANDIDATE_SHA256) {
+              throw 'The verified executable changed before reference generation.'
+            }
+            # Bind the verified local candidate and compact hosted geometry before preparing the fixture.
+            $module = (Resolve-Path -LiteralPath 'scripts/verify-native-visual-stability.mjs').Path
+            $entries = [ordered]@{
+              executable = $exe
+              buildInfo = $buildInfo
+              candidateSha256 = $env:CANDIDATE_SHA256
+              buildInfoSha256 = $infoDigest
+              transportSha256 = $env:CANDIDATE_SHA256
+              hostedReferenceFrame = $referenceFrame
+              hostedFirstSearchReceipt = $firstSearch
+            }
+            $text = [IO.File]::ReadAllText($module)
+            foreach ($key in $entries.Keys) {
+              $pattern = "(?m)^const $key = [^\r\n]+;(?=\r?$)"
+              if ([regex]::Matches($text, $pattern).Count -ne 1) { throw "Expected one local constant: $key." }
+              $literal = ConvertTo-Json -InputObject $entries[$key] -Compress
+              $text = [regex]::Replace($text, $pattern, [System.Text.RegularExpressions.MatchEvaluator]{ param($match) "const $key = $literal;" })
+            }
+            [IO.File]::WriteAllText($module, $text, [Text.UTF8Encoding]::new($false))
+            & node --check $module
+            if ($LASTEXITCODE -ne 0) { throw 'Bound reference script did not parse.' }
+            $stage = 'prepare-synthetic-fixture'
+            $prepare = @(& node $module --prepare)
+            if ($LASTEXITCODE -ne 0) { throw 'The original visual fixture preparation did not complete.' }
+            $prepared = ($prepare -join [Environment]::NewLine) | ConvertFrom-Json
+            $descriptorPath = (Resolve-Path -LiteralPath $prepared.descriptor).Path
+            $referenceRoot = Split-Path -Parent $descriptorPath
+            if ($prepared.status -cne 'prepared-no-gui-run' -or [IO.Path]::GetFileName($descriptorPath) -cne 'visual-dataset.json' -or
+                (Split-Path -Parent $referenceRoot) -ine $approved -or (Split-Path -Leaf $referenceRoot) -cnotmatch '^native-visual-[A-Za-z0-9]+$') {
+              throw 'Expected the exact generated visual descriptor.'
+            }
+            $stage = 'capture-owned-references'
+            $capture = @(& node $module --references $descriptorPath)
+            if ($LASTEXITCODE -ne 0) {
+              $detail = Join-Path $referenceRoot 'reference-failure.json'
+              if (Test-Path -LiteralPath $detail -PathType Leaf) {
+                $referenceError = Get-Content -LiteralPath $detail -Raw | ConvertFrom-Json
+              }
+              $driverFile = Get-Item -LiteralPath (Join-Path $referenceRoot 'reference-driver.json') -ErrorAction SilentlyContinue
+              if ($driverFile -is [IO.FileInfo] -and $driverFile.Length -le 1MB -and
+                  ($driverFile.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) {
+                try {
+                  $native = Get-Content -LiteralPath $driverFile.FullName -Raw | ConvertFrom-Json -ErrorAction Stop
+                  $driverFailure = $native | Select-Object status,error,errorType,errorCode,lastOperation,readinessMode,closedNormally,ownedProcessStillRunning,closeError
+                } catch {
+                  $driverFailure = @{status='driver-receipt-unreadable'}
+                }
+              }
+              throw 'The original reference generation did not complete.'
+            }
+            $result = ($capture -join [Environment]::NewLine) | ConvertFrom-Json
+            $anchorPath = Join-Path $referenceRoot 'empty-calibration.json'
+            $driverPath = Join-Path $referenceRoot 'reference-driver.json'
+            $descriptor = Get-Content -LiteralPath $descriptorPath -Raw | ConvertFrom-Json
+            $anchor = Get-Content -LiteralPath $anchorPath -Raw | ConvertFrom-Json
+            $driver = Get-Content -LiteralPath $driverPath -Raw | ConvertFrom-Json
+            $stage = 'validate-calibration-receipt'
+            if ($result.status -cne 'verified-independent-empty-anchor' -or $result.path -ine $anchorPath -or
+                $anchor.status -cne $result.status -or $anchor.candidateSha256 -cne $env:CANDIDATE_SHA256 -or
+                $anchor.candidateSource -cne $env:CANDIDATE_SOURCE -or $anchor.qaCommit -cne $env:GITHUB_SHA -or
+                $anchor.qaRun -cne $env:GITHUB_RUN_ID -or $anchor.candidateRunId -cne $env:CANDIDATE_RUN_ID -or
+                $anchor.datasetFingerprint -cne $env:FIRST_SEARCH_FIXTURE_SHA256 -or $descriptor.dataset.syntheticOnly -ne $true -or
+                $driver.executableSha256 -cne $env:CANDIDATE_SHA256 -or $driver.closedNormally -ne $true -or
+                $driver.dataDirectory -ine $descriptor.dataset.dataDir -or $anchor.normalExit -ne $true -or
+                $anchor.visibleResultTables -ne 0 -or $anchor.restoredRowCount -ne 20 -or $anchor.stablePixelMatches -ne 2 -or
+                $anchor.method -cne 'foreground-owned-CopyFromScreen' -or $anchor.protectedInputsVerified -ne $true -or
+                $anchor.firstSearchGeometry.Count -ne 6) { throw 'The calibration is missing a required independent witness.' }
+            foreach ($field in $referenceFrame.Keys) {
+              if ($anchor.frame.$field -ne $referenceFrame[$field]) { throw 'The captured desktop frame differs from the frozen frame.' }
+            }
+            $path = Join-Path $referenceRoot 'references/github-0.png'
+            $file = Get-Item -LiteralPath $path
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($anchor.roi.path -ine $path -or $anchor.roi.sha256 -cne $hash -or
+                $file -isnot [IO.FileInfo] -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'The captured heading differs from its original ordinary PNG.' }
+            $target = Join-Path $env:RUNNER_TEMP 'arm-empty-anchor'
+            [IO.Directory]::CreateDirectory($target) | Out-Null
+            Copy-Item -LiteralPath $path,$anchorPath -Destination $target
+            if ((Get-FileHash -LiteralPath (Join-Path $target 'github-0.png') -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hash) { throw 'Transport PNG changed.' }
+          } catch {
+            [ordered]@{status='reference-preflight-failed'; stage=$stage; candidateSource=$env:CANDIDATE_SOURCE;
+              candidateSha256=$env:CANDIDATE_SHA256; message=$_.Exception.Message; referenceError=$referenceError; driverFailure=$driverFailure;
+              desktop=$desktop; referenceFrame=$referenceFrame} |
+              ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $failure -Encoding utf8NoBOM
+            throw
+          }
+      - name: Record a pre-reference failure
+        if: ${{ always() && steps.generate.outcome != 'success' }}
+        run: |
+          $failure = Join-Path $env:RUNNER_TEMP 'arm-visual-reference-failure.json'
+          if (!(Test-Path -LiteralPath $failure -PathType Leaf)) {
+            [ordered]@{status='reference-preflight-failed'; stage='workflow-setup-or-candidate-preflight'; candidateSource=$env:CANDIDATE_SOURCE; candidateSha256=$env:CANDIDATE_SHA256} |
+              ConvertTo-Json | Set-Content -LiteralPath $failure -Encoding utf8NoBOM
+          }
+      - name: Upload the independent heading and its receipt
+        if: ${{ steps.generate.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Agent_Resource_Manager_empty_anchor_${{ github.run_id }}_${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arm-empty-anchor/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload only the synthetic preflight failure receipt
+        if: ${{ always() && steps.generate.outcome != 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Agent_Resource_Manager_visual_reference_failure_${{ github.run_id }}_${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arm-visual-reference-failure.json
+          if-no-files-found: error
+          retention-days: 14

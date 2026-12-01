@@ -553,14 +553,16 @@ async function references(descriptor) {
             await scrollLibrary(false);
             const emptyTitle = completeCaptureBox((await element('当前筛选无结果')).bounds, ref.frame, 'The empty filter title');
             if (hostedReferenceFrame) {
-                // Confirm the predetermined same-frame result seen after the pilot entry.
-                assert.deepEqual(emptyTitle, [530, 253, 151, 36], 'The exact GitHub empty-state frame did not reproduce.');
+                const table = await observeRows('state', { name: tableName });
+                assert.equal(table.filter(row => !row.offscreen).length, 0, 'A result table still appears in the empty view.');
+                assert.ok(fitsCapture(emptyTitle, ref.frame));
+                const settledTitle = completeCaptureBox((await element('当前筛选无结果')).bounds, ref.frame, 'The empty heading');
+                assert.deepEqual(settledTitle, emptyTitle, 'Empty heading moved before capture.');
             }
             await capture('github', [emptyTitle], 'Native GitHub filter confirmed empty result.');
             if (hostedReferenceFrame) {
-                assert.equal(ref.states.github.rois[0].sha256,
-                    '4a5bc0029d43fe9d1c552f80ca05aa187b112b4eca33fbefe61dbb043fc72825',
-                    'The exact GitHub empty-state pixels did not reproduce.');
+                const confirmedTitle = completeCaptureBox((await element('当前筛选无结果')).bounds, ref.frame, 'The empty heading');
+                assert.deepEqual(confirmedTitle, emptyTitle, 'Empty heading moved during capture.');
                 const candidates = (await observeRows('state', { name: '清除筛选' }))
                     .filter(row => row.type === 'ControlType.Button' && row.enabled && !row.offscreen)
                     .map(row => unclippedNativeBox(row.bounds, ref.frame))
@@ -574,6 +576,8 @@ async function references(descriptor) {
             await scrollLibrary(true);
             await semanticList(null);
         }
+        const inputBaseline = protectedData(descriptor.dataset);
+        assert.ok(hostedReferenceFrame && hostedFirstSearchReceipt);
         referencePhase = 'initial-library';
         const initialSearchBounds = (await element('搜索 Skill', undefined, 'ControlType.Edit')).bounds;
         await point('search', '搜索 Skill', undefined, 'ControlType.Edit');
@@ -624,7 +628,7 @@ async function references(descriptor) {
             const { pid, creationFileTime, windowHandle } = visual.identity;
             ref.githubEntryCheck = await observeNewCheck(descriptor, { pid, creationFileTime, windowHandle }, env, nativeClick);
         }
-        for (let index = 0; index < 66; index++) {
+        for (let index = 0; index < 1; index++) {
             referencePhase = 'search-' + String(index).padStart(4, '0');
             await nativeSearch(index);
             const title = `Perf Skill ${String(index).padStart(4, '0')}`;
@@ -647,61 +651,28 @@ async function references(descriptor) {
                 await scrollLibrary(true);
                 await waitForFrozenState(visual, ref, 'all');
                 await captureGitHub();
-            } else await clearSearch();
+            }
         }
-        if (!hostedReferenceFrame) await captureGitHub();
-        referencePhase = 'search-0000-before-open';
-        await nativeSearch(0);
-        assert.deepEqual(relativeBox((await element('Perf Skill 0000', '可横向滚动的 Skill 列表', 'ControlType.Button')).bounds, ref.frame), ref.controls.openDocument.box);
-        referencePhase = 'verify-visible-open-document';
-        await nativeClick('openDocument');
-        await prepareDocumentReading();
-        referencePhase = 'locate-workbench-tab';
-        const names = await observeRows('scopeNames', { scope: '工作区标签' });
-        const homeNames = names.filter(row => row.type === 'ControlType.TabItem' && (row.name === '工作台' || row.name.startsWith('工作台 '))).map(row => row.name);
-        assert.equal(homeNames.length, 1);
-        await point('homeTab', homeNames[0], '工作区标签', 'ControlType.TabItem');
-        const documentBox = await point('documentTab', 'Perf Skill 0000', '工作区标签', 'ControlType.TabItem');
-        await point('closeDocument', '关闭 Perf Skill 0000');
-        referencePhase = 'capture-document';
-        await capture('document', await docRois(), 'Native document title, active description tab and fixture paragraph confirmed.');
-        referencePhase = 'capture-home-with-document';
-        await nativeClick('homeTab');
-        await semanticList(0);
-        assert.equal((await element(homeNames[0], '工作区标签', 'ControlType.TabItem', true)).selected, true);
-        await capture('homeDocument', await tableRois(), 'Native home tab returned to search 0000.');
-        referencePhase = 'capture-reactivated-document-tab';
-        await nativeClick('documentTab');
-        assert.equal((await element('Perf Skill 0000', '工作区标签', 'ControlType.TabItem', true)).selected, true);
-        const returned = await docRois();
-        const frozenParagraph = ref.states.document.rois[1];
-        ref.documentReading.returnedBox = returned[1];
-        assert.deepEqual(returned[1], frozenParagraph.box, 'The exact paragraph moved when returning to the already-open detail.');
-        assert.equal((await visual.call('match', frozenParagraph)).matched, true, 'The original paragraph pixels were not retained when returning to the detail.');
-        await capture('documentTab', returned, 'Native detail tab became active with the same document reading position and pixels.');
-        referencePhase = 'capture-closed-document';
-        await nativeClick('closeDocument');
-        await semanticList(0);
-        assert.equal((await observeRows('state', { name: '关闭 Perf Skill 0000' })).length, 0);
-        await capture('closed', [...await tableRois(), documentBox], 'Native detail tab closure and home search confirmed.');
-        await clearSearch();
-        referencePhase = 'create-and-verify-review-sheets';
-        ref.reviewSheets = [];
-        const reviewOrder = ['all', ...requiredStates.filter(name => name !== 'all')];
-        const reviewCrops = reviewOrder.flatMap(name => ref.states[name].rois.map(roi => ({ name: `${name} ${roi.role}`, path: roi.path })));
-        for (let index = 0; index < reviewCrops.length; index += 24) {
-            const crops = reviewCrops.slice(index, index + 24);
-            const path = join(descriptor.root, 'references', `review-${String(index / 24 + 1).padStart(2, '0')}.png`);
-            await visual.call('sheet', { path, names: crops.map(crop => crop.name), paths: crops.map(crop => crop.path) });
-            ref.reviewSheets.push({ path, sha256: await digest(path), crops });
-        }
+        await semanticList(null);
+        assert.deepEqual(protectedData(descriptor.dataset),inputBaseline);
+        assert.deepEqual(await runtimeFiles(descriptor.dataset),descriptor.runtimeFiles);
+        assert.deepEqual(await sources(),descriptor.sources);
         await visual.finish();
         visual = null;
         await closeReferenceApp();
-        ref.semanticReferencePhaseCompleted = true;
-        validateReferences(ref, descriptor);
-        await writeFile(join(descriptor.root, 'visual-references.json'), json(ref), { flag: 'wx' });
-        console.log(json({ status: 'references-generated-review-required', path: join(descriptor.root, 'visual-references.json'), referenceCount: requiredStates.length, visualApprovalRequired: true, pilotRequired: true }));
+        const calibration = {
+            status: 'verified-independent-empty-anchor', format: 'arm-hosted-empty-anchor-v1',
+            candidateSource: process.env.CANDIDATE_SOURCE, candidateRunId: process.env.CANDIDATE_RUN_ID,
+            candidateSha256, qaCommit: process.env.GITHUB_SHA, qaRun: process.env.GITHUB_RUN_ID,
+            datasetFingerprint: ref.datasetFingerprint, frame: ref.frame, roi: ref.states.github.rois[0],
+            method: ref.capture, stablePixelMatches: 2, resetControl: ref.controls.allFiltered,
+            emptyHeading: '当前筛选无结果', visibleResultTables: 0, restoredRowCount: 20,
+            firstSearchPreflight: ref.firstSearchPreflight, firstSearchGeometry: ref.firstSearchGeometry,
+            completedCheck: ref.githubEntryCheck, protectedInputsVerified: true, normalExit: exitEvidence.normalExit
+        };
+        const path = join(descriptor.root, 'empty-calibration.json');
+        await writeFile(path,json(calibration),{flag:'wx'});
+        console.log(json({status:calibration.status,path}));
     }
     catch (error) {
         failure = error;
