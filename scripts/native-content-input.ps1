@@ -53,7 +53,11 @@ public sealed class NativeVisualInput : IDisposable {
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr handle,uint attribute,out uint value,uint size);
   [DllImport("dwmapi.dll",EntryPoint="DwmGetWindowAttribute")] static extern int DwmGetFrameBounds(IntPtr handle,uint attribute,out RECT value,uint size);
   readonly Process process; readonly string created,image,root; readonly IntPtr window; readonly RECT rectangle,captureRectangle; readonly uint dpi;
-  uint inputTick;
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT point);
+  sealed class ObscuredRegion : InvalidOperationException {
+    public ObscuredRegion() : base("Another visible window overlaps a frozen ROI. No reference or match was accepted.") {}
+  }
+  uint inputTick; int parks, discardedOrBlockedCaptures;
   bool foregroundPrepared;
   public NativeVisualInput(int pid,string creation,string executable,string directory,int[] frozenBounds) {
     if(SetThreadDpiAwarenessContext(new IntPtr(-4))==IntPtr.Zero)throw new InvalidOperationException("Per-monitor DPI observation is unavailable.");
@@ -168,7 +172,7 @@ public sealed class NativeVisualInput : IDisposable {
     Guard();
     return Identity();
   }
-  public object Identity(){CheckProcess();return new{pid=process.Id,creationFileTime=created,windowHandle=window.ToInt64(),left=rectangle.l,top=rectangle.t,width=rectangle.r-rectangle.l,height=rectangle.b-rectangle.t,dpi=dpi,captureBounds=new[]{captureRectangle.l-rectangle.l,captureRectangle.t-rectangle.t,captureRectangle.r-captureRectangle.l,captureRectangle.b-captureRectangle.t},lastInputTick=inputTick,foreground=GetAncestor(GetForegroundWindow(),2)==window};}
+  public object Identity(){CheckProcess();return new{pid=process.Id,creationFileTime=created,windowHandle=window.ToInt64(),left=rectangle.l,top=rectangle.t,width=rectangle.r-rectangle.l,height=rectangle.b-rectangle.t,dpi=dpi,captureBounds=new[]{captureRectangle.l-rectangle.l,captureRectangle.t-rectangle.t,captureRectangle.r-captureRectangle.l,captureRectangle.b-captureRectangle.t},lastInputTick=inputTick,pointerParks=parks,discardedOrBlockedCaptures=discardedOrBlockedCaptures,foreground=GetAncestor(GetForegroundWindow(),2)==window};}
   public object Observe(){Guard();return Identity();}
   void Paint(){if(DwmFlush()!=0||DwmFlush()!=0)throw new InvalidOperationException("Desktop composition failed.");}
   void Send(INPUT[] values) {
@@ -195,16 +199,36 @@ public sealed class NativeVisualInput : IDisposable {
       flags=0x0001u|0x8000u|0x4000u
     };
   }
+  // Blank space on the reviewed tab strip: within the visible client, outside every pinned control.
+  public object Park() {
+    const int x=480,y=61;
+    if(rectangle.r-rectangle.l!=960 || rectangle.b-rectangle.t!=650 || dpi!=96)
+      throw new InvalidOperationException("The reviewed pointer parking coordinates require the exact reference frame.");
+    Unobscured(new[]{x-2,y-2,4,4});
+    MoveOnly(x,y);
+    if(!GetCursorPos(out POINT point)||Math.Abs(point.x-(x+rectangle.l))>1||Math.Abs(point.y-(y+rectangle.t))>1||GetAncestor(WindowFromPoint(point),2)!=window)
+      throw new InvalidOperationException("The pointer did not reach the reviewed, owned parking area.");
+    parks++;
+    return new{parked=true,x=x,y=y,count=parks};
+  }
+  void MoveOnly(int x,int y) {Send(new[]{new INPUT{type=0,value=new UNION{mouse=PointMovement(x,y)}}});}
+  public object PilotHoverThenPark(int x,int y) {
+    if(x!=276 || y!=61)throw new InvalidOperationException("Pilot hover requires the reviewed document tab.");
+    MoveOnly(x,y);
+    System.Threading.Thread.Sleep(1500);
+    Guard();
+    return Park();
+  }
   public object Click(int x,int y) {
     Send(new[]{
       new INPUT{type=0,value=new UNION{mouse=PointMovement(x,y)}},
       new INPUT{type=0,value=new UNION{mouse=new MOUSE{flags=2}}},
       new INPUT{type=0,value=new UNION{mouse=new MOUSE{flags=4}}}
     });
-    return new{clicked=true,x=x,y=y,lastInputTick=inputTick};
+    var parked=Park();return new{clicked=true,x=x,y=y,lastInputTick=inputTick,parked=parked};
   }
   public object ScrollLibrary(int x,int y,bool up) {
-    SendWheel(x,y,up?1200:-1200);
+    SendWheel(x,y,up?1200:-1200); Park();
     return new{scrolledUp=up,x=x,y=y,lastInputTick=inputTick};
   }
   void SendWheel(int x,int y,int delta) {
@@ -215,7 +239,7 @@ public sealed class NativeVisualInput : IDisposable {
   }
   public object ScrollDocument(int x,int y) {
     const int delta=-120;
-    SendWheel(x,y,delta);
+    SendWheel(x,y,delta); Park();
     return new{wheelDelta=delta,x=x,y=y,lastInputTick=inputTick};
   }
   public object Text(string value) {
@@ -261,14 +285,26 @@ public sealed class NativeVisualInput : IDisposable {
       RECT bounds;
       if(!GetWindowRect(other,out bounds))throw new InvalidOperationException("An above-window obstruction could not be checked.");
       if(bounds.l<right&&bounds.r>left&&bounds.t<bottom&&bounds.b>top)
-        throw new InvalidOperationException("Another visible window overlaps a frozen ROI. No reference or match was accepted.");
+        throw new ObscuredRegion();
     }
     foreach(POINT point in new[]{new POINT(left,top),new POINT(right-1,top),new POINT(left,bottom-1),new POINT(right-1,bottom-1),new POINT(left+box[2]/2,top+box[3]/2)})
       if(GetAncestor(WindowFromPoint(point),2)!=window)
         throw new InvalidOperationException("A frozen ROI is not hit-testable in the exact owned window.");
   }
   Bitmap Capture(int[] box) {
-    Unobscured(box);Paint();
+    var timer=Stopwatch.StartNew();
+    while(true) {
+      try {return CaptureOnce(box);}
+      catch(ObscuredRegion) {
+        // No obscured bitmap is returned. Wait, without issuing input, then attempt an entirely new capture.
+        discardedOrBlockedCaptures++;Guard();
+        if(timer.ElapsedMilliseconds>=1200)throw;
+        System.Threading.Thread.Sleep(50);
+      }
+    }
+  }
+  Bitmap CaptureOnce(int[] box) {
+    Unobscured(box);Paint();Unobscured(box);
     var bitmap=new Bitmap(box[2],box[3],PixelFormat.Format32bppArgb);
     try {
       using(var graphics=Graphics.FromImage(bitmap))
@@ -446,6 +482,8 @@ try {
       $result=switch($request.op) {
         'prepareForeground' {$session.PrepareForeground()}
         'identity' {$session.Observe()}
+        'park' {$session.Park()}
+        'pilotHoverThenPark' {$session.PilotHoverThenPark([int]$request.x,[int]$request.y)}
         'click' {$session.Click([int]$request.x,[int]$request.y)}
         'scrollLibrary' {
           if($request.up -isnot [bool]) {throw 'A frozen library scroll direction is required'}

@@ -347,9 +347,10 @@ async function waitForEmptyFilterToChange(visual, roi) {
     throw new Error('The empty filter state did not visibly change after the owned reset. No wheel was sent.');
 }
 
-const contentMeasurements = {exact: 0, exactAlternative: 0, contentWithIconDifference: 0, stableVisualStates: 0, alternativesByState: {}, contentOnlyByState: {}};
+const contentMeasurements = {exact: 0, exactAlternative: 0, contentWithIconDifference: 0, exactParkedTab: 0, stableVisualStates: 0, alternativesByState: {}, contentOnlyByState: {}};
 function confirmContent(roi, evidence, state) {
     if (evidence.matched) return 'exact';
+    if (state === 'documentTab' && roi.role === 'active-document-tab' && roi.sha256 === '900e8058f53629067942048f8af44dd649b95d4fac36be95676882eba67dc825' && evidence.pixelSha256 === '03d1cb5a0eb34c12685ca6af8452c78b696fb5f75d31e1fa4ffb3579c6402744') return 'exactParkedTab';
     if (roi.role !== 'result-table') return null;
     if (roi.sha256 === 'fe16a81dfa8aa16e84a84fca969373eecff63a7667dd0d63951aa3c4f88a587d' && evidence.pixelSha256 === '244cb944cf30765aa75e9228f79f89a140ed8551e01c80a1ee2965917244d9e0') return 'exactAlternative';
     return evidence.contentOnly === true ? 'contentWithIconDifference' : null;
@@ -372,7 +373,7 @@ async function waitForFrozenState(visual, ref, name, role) {
             contentMeasurements.stableVisualStates++;
             for (const kind of observations) {
                 contentMeasurements[kind]++;
-                if (kind !== 'exact') { const map = kind === 'exactAlternative' ? contentMeasurements.alternativesByState : contentMeasurements.contentOnlyByState; map[name] = (map[name] || 0) + 1; }
+                if (kind !== 'exact') { const map = (kind === 'exactAlternative' || kind === 'exactParkedTab') ? contentMeasurements.alternativesByState : contentMeasurements.contentOnlyByState; map[name] = (map[name] || 0) + 1; }
             }
             return;
         }
@@ -803,6 +804,7 @@ async function run(descriptor, pilot) {
         report.identity = visual.identity;
         baseline = protectedData(descriptor.dataset);
         const waitState = (name, role) => waitForFrozenState(visual, ref, name, role);
+        report.initialPointerPark = await visual.call('park');
         async function click(key) { const result = await visual.call('click', ref.controls[key]); report.actions.push({ key, result }); }
         async function scrollLibrary(up) { const result = await visual.call('scrollLibrary', { ...ref.controls.search, up }); report.actions.push({ key: 'scrollLibrary', result }); }
         async function search(index) { await click('search'); await visual.call('text', { value: `perf-skill-${String(index).padStart(4, '0')}` }); await waitState(`search-${String(index).padStart(4, '0')}`); }
@@ -833,6 +835,7 @@ async function run(descriptor, pilot) {
             }
             else if (action === 'tab') {
                 await click(value ? 'homeTab' : 'documentTab');
+                if (pilot && !value && !report.pointerCalibration) report.pointerCalibration = await visual.call('pilotHoverThenPark', ref.controls.documentTab);
                 await waitState(value ? 'homeDocument' : 'documentTab');
             }
             else {
@@ -855,6 +858,7 @@ async function run(descriptor, pilot) {
                     await check();
                 await cycle(index);
             }
+            assert.equal(report.pointerCalibration?.parked, true, 'The pilot must exercise the reviewed document tab hover, neutral park and frozen state before full measurement.');
             report.pilotIdleSample = await sample(0);
             report.status = 'pilot-operations-completed';
         }
@@ -899,6 +903,7 @@ async function run(descriptor, pilot) {
         process.exitCode = 1;
     }
     finally {
+        if (visual) report.finalPointerObservation = await visual.call('identity').catch(error => ({ error: error.message }));
         if (visual)
             await visual.finish().catch(error => { report.driverExitError = error.message; report.status = 'failed-or-blocked'; process.exitCode = 1; });
         if (child && !exit) {

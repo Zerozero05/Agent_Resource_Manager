@@ -19,7 +19,7 @@ env:
   APPROVAL_SHA256: '71b21f9b570aae4c33df88abfedfb4ec55f4de65d16331defebc23e73d96d51f'
 jobs:
   stability:
-    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-content-stability-5291954-20261201' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
+    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-pointer-stability-5291954-20261202' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
