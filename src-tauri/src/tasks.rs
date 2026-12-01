@@ -18,6 +18,7 @@ use std::{
 
 const HISTORY_LIMIT: usize = 100;
 const LARGE_TASK_RESULT_BYTES: usize = 64 * 1024;
+const STREAM_CHECK_MIN_SKILLS: usize = 100;
 
 #[cfg(windows)]
 fn optimize_process_heap() -> bool {
@@ -61,6 +62,29 @@ struct TaskResult {
 impl TaskResult {
     fn new(value: &Value) -> Self {
         let check_changed = value["checkSummary"]["changed"] == true;
+        // A full check can contain megabytes of JSON. Serialize large catalogs in
+        // batches so the original JSON and its compressed copy need not coexist.
+        if value["checkSummary"].is_object()
+            && value["skills"]
+                .as_array()
+                .is_some_and(|skills| skills.len() >= STREAM_CHECK_MIN_SKILLS)
+        {
+            let mut bytes = Vec::new();
+            let compressed = Self::write_check(value, &mut bytes).is_ok_and(|raw_len| {
+                raw_len >= LARGE_TASK_RESULT_BYTES as u64 && (bytes.len() as u64) < raw_len
+            });
+            if compressed {
+                bytes.shrink_to_fit();
+            } else {
+                drop(bytes);
+                bytes = serde_json::to_vec(value).expect("serializable task result");
+            }
+            return Self {
+                bytes,
+                compressed,
+                check_changed,
+            };
+        }
         let bytes = serde_json::to_vec(value).expect("serializable task result");
         if bytes.len() >= LARGE_TASK_RESULT_BYTES {
             let mut encoder =
@@ -84,6 +108,15 @@ impl TaskResult {
             compressed: false,
             check_changed,
         }
+    }
+
+    fn write_check(value: &Value, output: impl Write) -> std::io::Result<u64> {
+        let encoder = flate2::write::ZlibEncoder::new(output, flate2::Compression::fast());
+        let mut writer = std::io::BufWriter::with_capacity(16 * 1024, encoder);
+        serde_json::to_writer(&mut writer, value)?;
+        let mut encoder = writer.into_inner().map_err(|error| error.into_error())?;
+        encoder.try_finish()?;
+        Ok(encoder.total_in())
     }
 
     fn read(&self) -> Result<Value, String> {
@@ -4463,6 +4496,31 @@ mod tests {
                 assert_eq!(stored.read().unwrap(), value);
             }
         }
+    }
+
+    #[test]
+    fn large_check_results_preserve_the_size_boundary_and_summary() {
+        for size in [
+            LARGE_TASK_RESULT_BYTES - 1,
+            LARGE_TASK_RESULT_BYTES,
+            LARGE_TASK_RESULT_BYTES + 1,
+        ] {
+            let mut value = json!({"skills":vec![123; STREAM_CHECK_MIN_SKILLS],"checkSummary":{"changed":true},"notes":""});
+            let prefix = serde_json::to_vec(&value).unwrap().len();
+            value["notes"] = json!("x".repeat(size - prefix));
+            let payload = TaskResult::new(&value);
+            assert_eq!(payload.compressed, size >= LARGE_TASK_RESULT_BYTES);
+            assert!(payload.check_changed);
+            assert_eq!(payload.read().unwrap(), value);
+        }
+    }
+
+    #[test]
+    fn check_encoder_propagates_a_failed_destination() {
+        let mut full = std::io::Cursor::new([0_u8; 0].as_mut_slice());
+        assert!(
+            TaskResult::write_check(&json!({"checkSummary":{"changed":false}}), &mut full).is_err()
+        );
     }
 
     #[test]
