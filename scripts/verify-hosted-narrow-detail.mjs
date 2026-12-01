@@ -8,9 +8,9 @@ import { NativeUiaSession } from './native-uia-client.mjs';
 import { createPerformanceFixture } from './performance-fixture.mjs';
 import { referenceObservationRows, validBox, VisualSession } from './verify-native-visual-stability.mjs';
 
-const source = '00b0f6edd107b88693fb9e24d6851868f370d33b';
-const candidateRun = '46256839097';
-const branch = 'codex/hosted-narrow-detail-00b0f6e-20261129';
+const source = '88ee2ab223d792afc2c7d252fedf7201d7da62c5';
+const candidateRun = '46290439338';
+const branch = 'codex/hosted-narrow-detail-88ee2ab-20261201-r4';
 const repository = 'zerozero05/agent_resource_manager';
 const approved = 'D:/03_github_projects/Agent_Management/Agent_Resource_Manager/validation/manager-data';
 const frame = { left: 60, top: 60, width: 960, height: 650, dpi: 96 };
@@ -77,8 +77,11 @@ export function checkBinding({ artifactId, sha256, archiveSha256 }) {
 }
 
 async function exercise(dataset, executable, sha256, report) {
-  const temporary = join(dataset.root, 'visual-temp');
+  const referenceRoot = dirname(dataset.root);
+  const temporary = join(referenceRoot, 'temp');
   await mkdir(temporary);
+  const referenceDir = join(referenceRoot, 'references');
+  await mkdir(referenceDir);
   const env = { ...process.env, TEMP: temporary, TMP: temporary };
   const db = new DatabaseSync(dataset.dbPath, { readOnly: true });
   const workspaceQuery = db.prepare('SELECT payload FROM workspace_state WHERE id=1');
@@ -88,7 +91,7 @@ async function exercise(dataset, executable, sha256, report) {
   let app, visual, baseline, error;
   try {
     app = await NativeUiaSession.launch({ executable, sha256, dataDir: dataset.dataDir, reportPath: join(dataset.root, 'native-driver.json') });
-    visual = await VisualSession.attach(app.identity, { root: dataset.root }, env, frame, executable);
+    visual = await VisualSession.attach(app.identity, { root: referenceRoot }, env, frame, executable);
     for (const [key, expected] of Object.entries(frame)) assert.equal(visual.identity[key], expected);
     await visual.call('prepareForeground');
     report.identity = visual.identity;
@@ -140,6 +143,31 @@ async function exercise(dataset, executable, sha256, report) {
 
     report.stage = 'first-search';
     const search = await element('搜索 Skill', { type: 'ControlType.Edit' });
+    await element('GitHub', {scope:'来源筛选',type:button});
+    await element('检查本地与 GitHub 变化', {type:button});
+    const tableName = '可横向滚动的 Skill 列表';
+    const names = referenceObservationRows(await app.call('scopeNames', {scope:tableName,referenceReadBudgetMs:12000},12000));
+    assert.equal(names.filter(row => row.type === button && /^Perf Skill \d{4}$/.test(row.name)).length,20);
+    const tables = await rows(tableName, undefined, performance.now()+12000);
+    assert.equal(tables.length,1);
+    assert.ok(tables[0].enabled && !tables[0].offscreen);
+    const [tx,ty,tw,th] = tables[0].bounds.split(',').map(Number);
+    const [cx,cy,cw,ch] = visual.identity.captureBounds;
+    const x=Math.max(tx-frame.left,cx), y=ty-frame.top;
+    const tableBox=[x,y,Math.min(tx-frame.left+tw,cx+cw)-x,Math.min(y+th,cy+ch)-y];
+    const counter=[x,Math.max(0,y-70),Math.min(440,tableBox[2]),56];
+    report.initialGeometry={table:tables[0].bounds, captureBounds:visual.identity.captureBounds, tableBox,counter, fixture:dataset.root};
+    await sleep(250);
+    for (const [name,box] of [['table',tableBox],['counter',counter]]) {
+      assert.ok(validBox(box,frame) && box[0]>=cx && box[1]>=cy && box[0]+box[2]<=cx+cw && box[1]+box[3]<=cy+ch);
+      const path=join(referenceDir,'preflight-'+name+'.png');
+      await visual.call('save',{path,box});
+      const sha256=await digest(path);
+      for(let i=0;i<2;i++) {
+        await sleep(50);
+        assert.equal((await visual.call('match',{path,box,sha256})).matched,true);
+      }
+    }
     await visual.call('click', point(search.bounds));
     await visual.call('text', { value: skillId });
     const result = await element(skillTitle, { scope: '可横向滚动的 Skill 列表', type: button });
@@ -148,6 +176,15 @@ async function exercise(dataset, executable, sha256, report) {
     assert.equal(value.matchesExpected, true);
     assert.equal(value.observed, skillId);
     report.search = { result, focusedSearch, value };
+    const first = {edit:focusedSearch.bounds,title:result.bounds};
+    report.searchSamples = [first];
+    for (const delay of [250,50]) {
+      await sleep(delay);
+      const title=await element(skillTitle,{scope:tableName,type:button});
+      const edit=await element('搜索 Skill',{type:'ControlType.Edit',focused:true});
+      report.searchSamples.push({edit:edit.bounds,title:title.bounds});
+    }
+    assert.deepEqual(report.searchSamples[1],report.searchSamples[2]);
 
     report.stage = 'open-exact-detail';
     const before = workspace();
@@ -243,7 +280,7 @@ async function main() {
   };
   await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
   try {
-    const dataset = await createPerformanceFixture(root, 'narrow-detail');
+    const dataset = await createPerformanceFixture(root, 'fixture', 100);
     assert.equal(dataset.dataFingerprint, 'bd3bb8c680b1b7578d376583ab4b416c88ee47b66ae66b813bee455ca31ba3a1');
     assert.equal(dataset.settings.uiZoom, 115);
     assert.equal(dataset.settings.uiFontSize, 18);
