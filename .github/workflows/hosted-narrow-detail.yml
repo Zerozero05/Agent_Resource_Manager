@@ -4,17 +4,17 @@ permissions:
   contents: read
   actions: read
 env:
-  CANDIDATE_RUN_ID: '46256839097'
-  CANDIDATE_BRANCH: 'codex/skill-document-presentation-20261125'
-  CANDIDATE_SOURCE: '00b0f6edd107b88693fb9e24d6851868f370d33b'
-  CANDIDATE_ARTIFACT: 'Agent_Resource_Manager_v0.3.0-dev.1_windows_x64_candidate_00b0f6edd107b88693fb9e24d6851868f370d33b'
-  CANDIDATE_ARTIFACT_ID: '15309595168'
-  CANDIDATE_SHA256: '12a279baccbaf7e6d319ce160c1a25b1015df83566ce190ec72e9c2d0b567ff1'
-  CANDIDATE_ARCHIVE_SHA256: 'e815da706b709a4fb787f791128da2b4a24eeb96bd6fee945f0fda1845c7893b'
-  CANDIDATE_BUILD_INFO_SHA256: 'c3fe914e38b4a4ee7ee3da7f15d74f604459aaacb68e89c0555601ab2204815a'
+  CANDIDATE_RUN_ID: '46290439338'
+  CANDIDATE_BRANCH: 'codex/qa-candidate-88ee2ab-20261130'
+  CANDIDATE_SOURCE: '88ee2ab223d792afc2c7d252fedf7201d7da62c5'
+  CANDIDATE_ARTIFACT: 'Agent_Resource_Manager_v0.3.0-dev.1_windows_x64_candidate_88ee2ab223d792afc2c7d252fedf7201d7da62c5'
+  CANDIDATE_ARTIFACT_ID: '15321813385'
+  CANDIDATE_SHA256: 'c109cfa5a881db0a9aa299f228e9863fe956953770476944bb95c8e9e4f5cb31'
+  CANDIDATE_ARCHIVE_SHA256: '5e8c9e5d4078ba358e28516f780e24ff3e8ef6bc7c9e9567ac87024b29660c12'
+  CANDIDATE_BUILD_INFO_SHA256: 'd1725cb6715dd07dbbe7535aa53221fef2fa77661dc12f47a6dff9eff2ace58e'
 jobs:
   compact:
-    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-narrow-detail-00b0f6e-20261129' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
+    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-narrow-detail-88ee2ab-20261201-r3' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
     runs-on: windows-latest
     timeout-minutes: 12
     defaults:
