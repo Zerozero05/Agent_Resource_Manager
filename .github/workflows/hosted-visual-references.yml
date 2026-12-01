@@ -4,24 +4,24 @@ permissions:
   contents: read
   actions: read
 env:
-  CANDIDATE_RUN_ID: '46290439338'
-  CANDIDATE_BRANCH: 'codex/qa-candidate-88ee2ab-20261130'
-  CANDIDATE_SOURCE: '88ee2ab223d792afc2c7d252fedf7201d7da62c5'
-  CANDIDATE_ARTIFACT: 'Agent_Resource_Manager_v0.3.0-dev.1_windows_x64_candidate_88ee2ab223d792afc2c7d252fedf7201d7da62c5'
-  CANDIDATE_ARTIFACT_ID: '15321813385'
-  CANDIDATE_SHA256: 'c109cfa5a881db0a9aa299f228e9863fe956953770476944bb95c8e9e4f5cb31'
-  CANDIDATE_ARCHIVE_SHA256: '5e8c9e5d4078ba358e28516f780e24ff3e8ef6bc7c9e9567ac87024b29660c12'
-  CANDIDATE_BUILD_INFO_SHA256: 'd1725cb6715dd07dbbe7535aa53221fef2fa77661dc12f47a6dff9eff2ace58e'
-  FIRST_SEARCH_RUN_ID: '46613732756'
-  FIRST_SEARCH_ARTIFACT_ID: '15469218923'
-  FIRST_SEARCH_SHA256: 'ded5035bfd63f7288214c122e1543d4f23e6da94bb63bd616d99310401f10749'
-  FIRST_SEARCH_ARCHIVE_SHA256: '1f232514feb8b09a2234826df9c3d30ef1d529c810eb7bf1c6346c378ade0dc0'
+  CANDIDATE_RUN_ID: '46660294949'
+  CANDIDATE_BRANCH: 'codex/qa-menu-outline-5291954-20261201'
+  CANDIDATE_SOURCE: '529195466813dba8dd6197d67493bbc577d2a2f7'
+  CANDIDATE_ARTIFACT: 'Agent_Resource_Manager_v0.3.0-dev.1_windows_x64_candidate_529195466813dba8dd6197d67493bbc577d2a2f7'
+  CANDIDATE_ARTIFACT_ID: '15494413481'
+  CANDIDATE_SHA256: '3267a430e5b7bb7bed4d7932c64a09b01d1658a3ad745a983188917b557a6e6e'
+  CANDIDATE_ARCHIVE_SHA256: 'f79a273331c35d9062eec0ef249fdd5acf7005ce9b03f6f044b1c2776372251a'
+  CANDIDATE_BUILD_INFO_SHA256: '9af6b89aa681f5e31c5104445c38437f80811639a85edc97974f5463adf05d1d'
+  FIRST_SEARCH_RUN_ID: '46669873909'
+  FIRST_SEARCH_ARTIFACT_ID: '15499692838'
+  FIRST_SEARCH_SHA256: 'ea8916e0ee65288c020ecc1206accb1019aa0f3bd9031bfa804e20376bccf559'
+  FIRST_SEARCH_ARCHIVE_SHA256: '2c51430991af0efde9b77cd5f529cabd34c8e72358993aa3504fa795e2e0aa62'
   FIRST_SEARCH_FIXTURE_SHA256: 'bd3bb8c680b1b7578d376583ab4b416c88ee47b66ae66b813bee455ca31ba3a1'
   FIRST_SEARCH_EDIT_BOUNDS: '411,366,214,52'
   FIRST_SEARCH_RESULT_BOUNDS: '429,670,343,31'
 jobs:
   references:
-    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-visual-references-88ee2ab-20261201-r5' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
+    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-visual-references-5291954-20261201' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
     runs-on: windows-latest
     timeout-minutes: 25
     defaults:
@@ -72,12 +72,12 @@ jobs:
               $shortArtifact.digest -cne "sha256:$env:FIRST_SEARCH_ARCHIVE_SHA256") {
             throw 'The pinned compact receipt does not match the independently verified artifact.'
           }
-          $anchorRun = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/46618249329" | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $anchorRun.head_sha -cne '6d2a625870a4e0e9f4cb040bd1168c30e3181842' -or $anchorRun.head_branch -cne 'codex/hosted-narrow-detail-88ee2ab-20261201-r5' -or
+          $anchorRun = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/46711483784" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $anchorRun.head_sha -cne '4863275b950c5372c8b66659bbef15c883e6eff1' -or $anchorRun.head_branch -cne 'codex/hosted-empty-anchor-5291954-20261201' -or
               $anchorRun.status -cne 'completed' -or $anchorRun.conclusion -cne 'success' -or $anchorRun.run_attempt -ne 1) { throw 'The independent empty anchor run did not match.' }
-          $anchorArtifact = gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts/15469958841" | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $anchorArtifact.expired -or $anchorArtifact.workflow_run.id -ne '46618249329' -or
-              $anchorArtifact.digest -cne 'sha256:f460a8e2f57444218adc1ca7964205322c9cf3008cabe01e59d023d3d3d7c31a') { throw 'The frozen independent empty-heading artifact differs.' }
+          $anchorArtifact = gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts/15521767112" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $anchorArtifact.expired -or $anchorArtifact.workflow_run.id -ne '46711483784' -or
+              $anchorArtifact.digest -cne 'sha256:c23de7c4b5de825cbddc4a41672eb6f88da7a31e60b5791536c55b9f696c2ca5') { throw 'The frozen independent empty-heading artifact differs.' }
           ./scripts/verify-native-uia.ps1 -CompileOnly
           & pwsh.exe -NoProfile -NonInteractive -File './scripts/native-visual-input.ps1' -CompileOnly
           if ($LASTEXITCODE -ne 0) { throw 'Visual helper did not pass its compile-only checks.' }
