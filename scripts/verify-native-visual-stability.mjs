@@ -581,6 +581,44 @@ async function references(descriptor) {
         await point('check', '检查本地与 GitHub 变化');
         await semanticList(null);
         await capture('all', await tableRois(), 'Native initial list readiness and fixed 1000-Skill fixture.');
+        const firstGeometry = ref.firstSearchGeometry = [];
+        async function firstSearchReadback(phase) {
+            const title = await element('Perf Skill 0000', tableName, 'ControlType.Button');
+            const edit = await element('搜索 Skill', undefined, 'ControlType.Edit');
+            assert.equal(edit.hasKeyboardFocus, true);
+            const value = await app.call('firstSearchValue', { referenceReadBudgetMs: 12000 }, 12000);
+            assert.equal(value.matchesExpected, true);
+            assert.equal(value.observed, 'perf-skill-0000');
+            firstGeometry.push(phase + ' edit=' + edit.bounds + ' title=' + title.bounds);
+            return { edit: edit.bounds, title: title.bounds };
+        }
+        async function settledSearch(phase) {
+            // Use sequential idle observations so a later size change is distinguishable from a
+            // check-induced state change. Never poll for a geometry that matches the reference.
+            const immediate = await firstSearchReadback(phase + ':first');
+            await semanticList(0);
+            await sleep(visualPolicy.referenceSettleMs);
+            const stable = await firstSearchReadback(phase + ':settled');
+            await sleep(visualPolicy.observationGapMs);
+            const next = await firstSearchReadback(phase + ':repeat');
+            assert.deepEqual(next,stable,'First-search geometry is still changing.');
+            return { immediate, stable };
+        }
+        if (hostedFirstSearchReceipt) {
+            referencePhase = 'verify-first-search-before-check';
+            // The independent narrow-window receipt was taken before the first background check.
+            await nativeClick('search');
+            await visual.call('text', { value: 'perf-skill-0000' });
+            const before = await settledSearch('before-check');
+            assert.equal(before.stable.edit, hostedFirstSearchReceipt.filteredSearchBounds);
+            assert.equal(before.stable.title, hostedFirstSearchReceipt.resultBounds);
+            const clear = await element('清空搜索', undefined, 'ControlType.Button');
+            await visual.call('click', boxCenter(relativeBox(clear.bounds, ref.frame)));
+            await scrollLibrary(true);
+            await semanticList(null);
+            await confirmInitialSearchPosition();
+            await waitForFrozenState(visual, ref, 'all');
+        }
         if (hostedReferenceFrame) {
             referencePhase = 'github-pilot-entry-check';
             const { pid, creationFileTime, windowHandle } = visual.identity;
@@ -593,12 +631,9 @@ async function references(descriptor) {
             const result = await element(title, '可横向滚动的 Skill 列表', 'ControlType.Button');
             if (!index) {
                 if (hostedFirstSearchReceipt) {
-                    const edit = await element('搜索 Skill', undefined, 'ControlType.Edit');
-                    assert.equal(edit.hasKeyboardFocus, true);
-                    const value = await app.call('firstSearchValue', { referenceReadBudgetMs: 12000 }, 12000);
-                    assert.equal(value.matchesExpected, true);
-                    assert.equal(edit.bounds, hostedFirstSearchReceipt.filteredSearchBounds);
-                    assert.equal(result.bounds, hostedFirstSearchReceipt.resultBounds);
+                    const after = await settledSearch('after-check');
+                    assert.equal(after.stable.edit, hostedFirstSearchReceipt.filteredSearchBounds);
+                    assert.equal(after.stable.title, result.bounds, 'Result moved before its checked-state capture.');
                 }
                 await point('clear', '清空搜索');
                 await point('openDocument', 'Perf Skill 0000', '可横向滚动的 Skill 列表');
@@ -687,7 +722,7 @@ async function references(descriptor) {
         else
             process.env.TMP = savedTmp;
         if (failure)
-            await writeFile(join(descriptor.root, 'reference-failure.json'), json({ status: 'failed-references', error: failure.message, referencePhase, lastRead, captureBounds: ref.frame?.captureBounds, documentReading: ref.documentReading, completedStates: Object.keys(ref.states), exitEvidence, cleanupErrors }), { flag: 'wx' });
+            await writeFile(join(descriptor.root, 'reference-failure.json'), json({ status: 'failed-references', error: failure.message, referencePhase, lastRead, firstSearchGeometry: ref.firstSearchGeometry, captureBounds: ref.frame?.captureBounds, documentReading: ref.documentReading, completedStates: Object.keys(ref.states), exitEvidence, cleanupErrors }), { flag: 'wx' });
     }
 }
 async function run(descriptor, pilot) {
