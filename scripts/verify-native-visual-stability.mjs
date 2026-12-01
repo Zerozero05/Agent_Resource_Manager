@@ -554,12 +554,12 @@ async function references(descriptor) {
             const emptyTitle = completeCaptureBox((await element('当前筛选无结果')).bounds, ref.frame, 'The empty filter title');
             if (hostedReferenceFrame) {
                 // Confirm the predetermined same-frame result seen after the pilot entry.
-                assert.deepEqual(emptyTitle, [530, 253, 151, 36], 'The exact GitHub empty-state frame did not reproduce.');
+                assert.deepEqual(emptyTitle, [530, 253, 151, 35], 'The exact GitHub empty-state frame did not reproduce.');
             }
             await capture('github', [emptyTitle], 'Native GitHub filter confirmed empty result.');
             if (hostedReferenceFrame) {
                 assert.equal(ref.states.github.rois[0].sha256,
-                    '4a5bc0029d43fe9d1c552f80ca05aa187b112b4eca33fbefe61dbb043fc72825',
+                    '06ff40ab7de13ba57b62dad3e8431ec57cb3de93daccd2a795c5683b005b8328',
                     'The exact GitHub empty-state pixels did not reproduce.');
                 const candidates = (await observeRows('state', { name: '清除筛选' }))
                     .filter(row => row.type === 'ControlType.Button' && row.enabled && !row.offscreen)

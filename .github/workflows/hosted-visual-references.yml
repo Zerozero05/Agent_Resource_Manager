@@ -21,7 +21,7 @@ env:
   FIRST_SEARCH_RESULT_BOUNDS: '429,670,343,31'
 jobs:
   references:
-    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-visual-references-88ee2ab-20261201-r4' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
+    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-visual-references-88ee2ab-20261201-r5' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
     runs-on: windows-latest
     timeout-minutes: 25
     defaults:
@@ -72,6 +72,12 @@ jobs:
               $shortArtifact.digest -cne "sha256:$env:FIRST_SEARCH_ARCHIVE_SHA256") {
             throw 'The pinned compact receipt does not match the independently verified artifact.'
           }
+          $anchorRun = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/46618249329" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $anchorRun.head_sha -cne '6d2a625870a4e0e9f4cb040bd1168c30e3181842' -or $anchorRun.head_branch -cne 'codex/hosted-narrow-detail-88ee2ab-20261201-r5' -or
+              $anchorRun.status -cne 'completed' -or $anchorRun.conclusion -cne 'success' -or $anchorRun.run_attempt -ne 1) { throw 'The independent empty anchor run did not match.' }
+          $anchorArtifact = gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts/15469958841" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $anchorArtifact.expired -or $anchorArtifact.workflow_run.id -ne '46618249329' -or
+              $anchorArtifact.digest -cne 'sha256:f460a8e2f57444218adc1ca7964205322c9cf3008cabe01e59d023d3d3d7c31a') { throw 'The frozen independent empty-heading artifact differs.' }
           ./scripts/verify-native-uia.ps1 -CompileOnly
           & pwsh.exe -NoProfile -NonInteractive -File './scripts/native-visual-input.ps1' -CompileOnly
           if ($LASTEXITCODE -ne 0) { throw 'Visual helper did not pass its compile-only checks.' }
