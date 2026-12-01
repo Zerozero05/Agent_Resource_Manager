@@ -10,8 +10,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-$candidateSource = '00b0f6edd107b88693fb9e24d6851868f370d33b'
-$candidateRun = '46256839097'
+$candidateSource = '88ee2ab223d792afc2c7d252fedf7201d7da62c5'
+$candidateRun = '46290439338'
 $candidateArtifact = $env:CANDIDATE_ARTIFACT_ID
 $candidateSha256 = $env:CANDIDATE_SHA256
 $candidateBuildInfoSha256 = $env:CANDIDATE_BUILD_INFO_SHA256
@@ -165,6 +165,60 @@ $windowLog = Join-Path $env:RUNNER_TEMP 'arm-window-observation'
 [void][IO.Directory]::CreateDirectory($windowLog)
 Add-Type -Path (Join-Path $PSScriptRoot 'WarmupWindowObserver.cs')
 
+function Save-LayoutDiagnosis([string]$phase, $identity) {
+    $dir = $windowLog
+    @'
+import { readFile, writeFile, copyFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { VisualSession } from './scripts/verify-native-visual-stability.mjs';
+const [descriptorPath, phase, outputDirectory] = process.argv.slice(2);
+if (!['pilot','stability'].includes(phase)) throw Error('Unexpected phase');
+const descriptor = JSON.parse(await readFile(descriptorPath,'utf8')), root = descriptor.root;
+const report = JSON.parse(await readFile(join(root,phase+'-result.json'),'utf8'));
+const reference = JSON.parse(await readFile(join(root,'visual-references.json'),'utf8'));
+const rois = reference.states.all.rois;
+if (rois.length !== 2 || rois.some((r,i)=>r.role!==['result-table','result-count'][i])) throw Error('Unexpected initial state');
+const output = {phase, at:new Date().toISOString(), analyticalOnly:true, actionsBeforeObservation:report.actions.length, matches:[]};
+let visual;
+try {
+  visual = await VisualSession.attach(report.identity,descriptor,process.env,reference.frame);
+  if(visual.identity.pid!==report.pid || visual.identity.windowHandle!==report.identity.windowHandle) throw Error('Owner changed');
+  for(const [i,roi] of rois.entries()){
+    const result = {role:roi.role, box:roi.box, expectedPngSha256:roi.sha256};
+    output.matches.push(result);
+    const name=phase+'-all-'+i+'.png', image=join(root,name);
+    try{
+      result.match=await visual.call('match',roi);
+      result.capture=await visual.call('save',{path:image,box:roi.box});
+      await copyFile(image,join(outputDirectory,name));
+    }catch(e){result.blocked=e.message;}
+  }
+} catch(e){output.error=e.message;} finally {if(visual) await visual.finish();}
+await writeFile(join(outputDirectory,phase+'-all-comparison.json'),JSON.stringify(output,null,2),{flag:'wx'});
+'@ | & node --input-type=module - $localDescriptor $phase $dir
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'The independent frozen-region capture did not complete.' }
+    try {
+        Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase
+        $window = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$identity.windowHandle)
+        if ($window.Current.ProcessId -ne $identity.pid) { throw 'Diagnostic owner changed.' }
+        $nodes = $window.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+        $rows = foreach ($node in $nodes) {
+            try {
+                $c=$node.Current; $name=$c.Name; $type=$c.ControlType.ProgrammaticName
+                if ($name -notmatch '^(?:可横向滚动的 Skill 列表|Perf Skill [0-9]+|perf-skill-[0-9]+|搜索|第 [0-9]|[0-9]+ 项结果|Skills$|全部 Skills|常规设置|总览$)' -and !$c.HasKeyboardFocus) { continue }
+                if ($name.Length -gt 80) { $name=$name.Substring(0,80) }
+                $b=$c.BoundingRectangle
+                $entry=[ordered]@{name=$name; type=$type; visible=(!$c.IsOffscreen); focused=$c.HasKeyboardFocus; x=[string]$b.X; y=[string]$b.Y; width=[string]$b.Width; height=[string]$b.Height}
+                $pattern=$null
+                if ($node.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern,[ref]$pattern)) { $entry.scrollY=$pattern.Current.VerticalScrollPercent }
+                if ($node.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern,[ref]$pattern)) { $entry.selected=$pattern.Current.IsSelected }
+                $entry
+            } catch { continue }
+        }
+        Save-Json (Join-Path $dir "$phase-owned-layout.json") ([ordered]@{pid=$identity.pid; hwnd=$identity.windowHandle; filteredNodes=@($rows)})
+    } catch { Write-Warning "Optional owned layout diagnosis: $($_.Exception.Message)" }
+}
+
 function Run-Measurement([string]$phase, [int]$maxMinutes) {
     $reportFile = Join-Path $root "$phase-result.json"
     $proofFile = Join-Path $measurements "$phase-normal-quit.json"
@@ -207,6 +261,7 @@ function Run-Measurement([string]$phase, [int]$maxMinutes) {
                 $inProgress.referenceSha256 -cne $receipt.referenceSha256 -or $inProgress.approvalSha256 -cne $ApprovalSha256 -or
                 $identity.pid -ne $inProgress.pid -or $identity.pid -le 0 -or $identity.windowHandle -le 0 -or
                 $identity.creationFileTime -cnotmatch '^[0-9]+$') { throw 'The native report does not bind an exact normal-quit owner.' }
+            if ($phase -eq 'pilot' -or ($inProgress.error -and $inProgress.actions.Count -eq 0)) { Save-LayoutDiagnosis $phase $identity }
             $spec = [ordered]@{ pid=$identity.pid; creationFileTime=$identity.creationFileTime; windowHandle=$identity.windowHandle
                 executable=$executable; sha256=$candidateSha256 }
             $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($spec | ConvertTo-Json -Compress)))
@@ -248,5 +303,14 @@ Save-Json (Join-Path $measurements 'wrapper-provenance.json') ([ordered]@{ candi
     approvalSha256=$ApprovalSha256; pilotSha256=$pilotSha256; runnerImage=$env:ImageOS; runnerImageVersion=$env:ImageVersion
     windowsVersion=[Environment]::OSVersion.Version.ToString(); nodeVersion=(& node --version)
     referenceEnvironment=$receipt.hostEnvironment; fixture=$reference.datasetFingerprint })
+# The pilot leaves the pointer above the search control. Return the hosted pointer to a neutral location before the next process starts.
+if (Get-Process -Name agent-resource-manager,skill-manager -ErrorAction SilentlyContinue) { throw 'Pilot still running before cursor neutralization.' }
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+$before=[Windows.Forms.Cursor]::Position
+[Windows.Forms.Cursor]::Position=[Drawing.Point]::new(32,32)
+$after=[Windows.Forms.Cursor]::Position
+if ($after.X -ne 32 -or $after.Y -ne 32) {throw 'Unable to establish neutral hosted pointer position.'}
+Save-Json (Join-Path $windowLog 'between-phases-pointer.json') ([ordered]@{before=@($before.X,$before.Y);after=@($after.X,$after.Y);noManagerRunning=$true;clicks=0})
+
 $formal = Run-Measurement 'stability' 44
 if ($formal.status -cne 'visual-stability-passed' -or $formal.verdict.status -cne 'passed') { throw 'The original convergence gate did not pass.' }
