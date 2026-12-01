@@ -19,7 +19,7 @@ env:
   APPROVAL_SHA256: '71b21f9b570aae4c33df88abfedfb4ec55f4de65d16331defebc23e73d96d51f'
 jobs:
   stability:
-    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-visual-stability-5291954-20261201' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
+    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/hosted-content-stability-5291954-20261201' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -61,6 +61,7 @@ jobs:
           $wrapper = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'arm-visual-wrapper')
           Copy-Item -LiteralPath 'scripts/run-hosted-visual-stability.ps1','scripts/quit-physical-memory-session.ps1' -Destination $wrapper.FullName
           Copy-Item -LiteralPath 'scripts/WarmupWindowObserver.cs' -Destination $wrapper.FullName
+          Copy-Item -LiteralPath 'scripts/native-content-input.ps1','scripts/verify-content-stability.mjs' -Destination $wrapper.FullName
           Copy-Item -LiteralPath $approval.FullName -Destination (Join-Path $wrapper.FullName 'visual-approval.json')
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

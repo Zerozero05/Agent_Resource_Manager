@@ -139,6 +139,20 @@ foreach ($source in $descriptor.sources) {
     }
     Assert-Digest $source.path $source.sha256
 }
+$measurementModule = Join-Path $workspace 'scripts/verify-content-stability.mjs'
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'native-content-input.ps1') -Destination (Join-Path $workspace 'scripts/native-content-input.ps1')
+$derived = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'verify-content-stability.mjs'))
+foreach ($key in $bindings.Keys) {
+    $pattern = "(?m)^const $key = [^\r\n]+;(?=\r?$)"
+    if ([regex]::Matches($derived, $pattern).Count -ne 1) { throw "Missing bound field $key" }
+    $literal = ConvertTo-Json -InputObject $bindings[$key] -Compress
+    $derived = [regex]::Replace($derived, $pattern, [Text.RegularExpressions.MatchEvaluator]{ param($match) "const $key = $literal;" })
+}
+[IO.File]::WriteAllText($measurementModule, $derived, [Text.UTF8Encoding]::new($false))
+& node --check $measurementModule
+if ($LASTEXITCODE -ne 0) { throw 'Secondary benchmark module failed syntax check.' }
+& pwsh.exe -NoProfile -NonInteractive -File (Join-Path $workspace 'scripts/native-content-input.ps1') -CompileOnly
+if ($LASTEXITCODE -ne 0) { throw 'Secondary native capture helper failed to compile.' }
 & node --check $module
 if ($LASTEXITCODE -ne 0) { throw 'The bound native harness did not parse.' }
 
@@ -232,7 +246,7 @@ function Run-Measurement([string]$phase, [int]$maxMinutes) {
     $startInfo.RedirectStandardError = $true
     $startInfo.StandardOutputEncoding = [Text.Encoding]::UTF8
     $startInfo.StandardErrorEncoding = [Text.Encoding]::UTF8
-    foreach ($arg in @($module, $(if ($phase -eq 'pilot') { '--pilot' } else { '--run' }), $localDescriptor)) {
+    foreach ($arg in @($measurementModule, $(if ($phase -eq 'pilot') { '--pilot' } else { '--run' }), $localDescriptor)) {
         $startInfo.ArgumentList.Add($arg)
     }
     foreach ($name in @('GH_TOKEN', 'GITHUB_TOKEN')) { [void]$startInfo.Environment.Remove($name) }
