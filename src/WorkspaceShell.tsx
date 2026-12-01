@@ -164,6 +164,8 @@ export function WorkspaceTaskBadge({ badge }: { badge: PaneTaskBadge }) {
 }
 
 export function resolvePaneAnchor(scope: HTMLElement, anchor: string): HTMLElement | undefined {
+  const exact = scope.ownerDocument.getElementById(anchor.replace(/^#/, ''));
+  if (exact && exact !== scope && scope.contains(exact)) return exact;
   const nodes = Array.from(scope.querySelectorAll<HTMLElement>('[id],[data-workspace-original-id],[data-outline-anchor]'));
   const index = paneAnchorIndex(nodes.map(node => ({ id: node.id, originalId: node.dataset.workspaceOriginalId, outlineAnchor: node.dataset.outlineAnchor })), anchor);
   return nodes[index];

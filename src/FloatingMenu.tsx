@@ -57,6 +57,10 @@ export function FloatingMenu({ menu, onClose }: { menu: OpenMenu; onClose: (rest
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
       items[next]?.focus();
     } else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(true); }
-    else if (event.key === 'Tab') { onClose(false); }
+    else if (event.key === 'Tab') {
+      // Native Tab should advance from the trigger, even though the menu is portalled to body.
+      menu.anchor.focus({ preventScroll: true });
+      onClose(false);
+    }
   }}>{menu.items.map(item => <button className={`floating-menu-item ${item.danger ? 'danger' : ''}`} role="menuitem" key={item.id} title={item.title} disabled={item.disabled} onClick={() => { onClose(true); item.action(); }}>{item.label}</button>)}</div>, document.body);
 }

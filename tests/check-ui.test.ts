@@ -56,6 +56,28 @@ test('global mode is persisted through the actual control and manual check does 
   await act(async()=>root.unmount());
 });
 
+test('Tab leaves the portalled check menu in trigger order and Escape returns to the trigger', async () => {
+  const root = createRoot(host);
+  await act(async () => root.render(createElement(CheckControl, {
+    snapshot: { checkMode: 'manual' }, tasks: { tasks: [] },
+  })));
+  const trigger = host.querySelector<HTMLButtonElement>('[aria-label="检查方式"]')!;
+  try {
+    for (const [key, shiftKey] of [['Tab', false], ['Tab', true], ['Escape', false]] as const) {
+      await act(async () => trigger.click());
+      const item = document.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+      assert.equal(document.activeElement, item);
+      const press = new dom.window.KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true });
+      await act(async () => { item.dispatchEvent(press); });
+      assert.equal(document.querySelector('[role="menu"]'), null);
+      assert.equal(document.activeElement, trigger);
+      assert.equal(press.defaultPrevented, key === 'Escape', 'native Tab navigation must remain enabled');
+    }
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 test('global check reports task failures without announcing completion or changing mode', async () => {
   const completions: unknown[] = [];
   const tasks = { tasks: [], runCheck: async () => { throw new Error('无法读取本地目录'); } };
