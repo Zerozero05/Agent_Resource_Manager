@@ -10,6 +10,8 @@ Windows x64 试用版对应提交 `88a60d5`。可从构建作业下载工件；�
 
 在 1,000 个合成 Skill 和 100 个工具上连续运行 30 分 04 秒，61 轮操作与 31 次检查均完成，程序正常退出。1,100 个源文件以及管理字段的值和数组顺序核对一致。空闲 CPU P95 为 0.128%，低于 2% 上限。尾段内存波动 41.66 MiB（上限 32），中位增量 16.09 MiB（上限 16），斜率 2.965 MiB/分钟（上限 0.5）。该版可试用，整机内存验收未通过。不同缩放比例的实体双屏仍待验。[整机作业与原始数据](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46888796259)
 
+在真实 Windows 窗口中，检查图标在失焦时停转，返回前台后继续转动。三个阶段各采样十次，分别得到 10、1、10 种图标画面。相邻文字始终稳定，检查任务正常完成。该项覆盖顶部的检查图标，完整动效的逐帧连续性仍待验。[Windows 动效实测](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46926047047)
+
 ## 本地界面试用（2026-11-30）
 
 本地便携修订包使用 `启动试用版.cmd` 和 `app/agent-resource-manager.exe` 两个入口。默认数据库均为包根下的 `data/manager.sqlite3`。脚本固定本次试用的数据目录，直接启动 EXE 使用常规保存位置设置。每个独立解包目录有自己的试用数据。[打包修正](../CHANGELOG.md#portable-preview-path-20261130)
