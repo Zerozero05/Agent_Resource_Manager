@@ -166,6 +166,8 @@ body{min-width:0;overflow-x:auto;overflow-y:auto}
 .library-search-row,.library-filter-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .search.library-search{width:auto;flex:1 1 280px;min-width:190px;max-width:none;border-radius:7px}
 .library-search input{padding:9px 0;font-size:.9375rem}
+.library-query-field{display:flex;align-items:center;gap:inherit;flex:1;min-width:0}
+.library-query-field input{min-width:0}
 .library-mode{margin-left:auto}
 .library-mode button{display:flex;align-items:center;gap:6px;padding:5px 11px}
 .source-filters button{padding:4px 10px;font-size:.8125rem}

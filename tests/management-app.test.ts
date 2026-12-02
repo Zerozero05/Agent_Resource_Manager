@@ -720,6 +720,31 @@ const readingSnapshot = (skills: LibraryItem[], sort = 'name', revision = 1) => 
 });
 const row = (scope: Element, id: string) => scope.querySelector<HTMLElement>(`[data-skill-id="${id}"]`)!;
 
+test('clearing the Skill search keeps the input ready for typing and preserves other filters', async () => {
+  const f = await fixture();
+  const pane = f.pane();
+  const search = pane.querySelector<HTMLInputElement>('[aria-label="搜索 Skill"]')!;
+  await change(search, 'beta-original');
+  assert.deepEqual(results(pane), ['beta']);
+  assert.equal(pane.querySelector('.active-filter-chips, .clear-filters'), null);
+
+  const clear = pane.querySelector<HTMLButtonElement>('[aria-label="清空搜索"]')!;
+  await act(async () => clear.focus());
+  await click(clear);
+  assert.equal(search.value, '');
+  assert.equal(document.activeElement, search);
+  assert.deepEqual(results(pane), ['alpha', 'beta']);
+
+  const local = button(pane.querySelector('.source-filters')!, '本地');
+  await click(local);
+  await change(search, 'beta-original');
+  assert(pane.querySelector('.active-filter-chips'));
+  assert(pane.querySelector('.clear-filters'));
+  await click(pane.querySelector<HTMLButtonElement>('[aria-label="清空搜索"]')!);
+  assert.equal(local.getAttribute('aria-pressed'), 'true');
+  assert.equal(document.activeElement, search);
+});
+
 test('typing a Skill search reveals an offscreen title without moving focus or horizontal scroll', async () => {
   const f = await fixture();
   const pane = f.pane();
