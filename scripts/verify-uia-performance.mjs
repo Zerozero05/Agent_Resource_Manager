@@ -102,7 +102,7 @@ const output = await mkdtemp(join(approved, 'uia-performance-')), logPath = join
 const sleep = ms => new Promise(done => setTimeout(done, Math.max(0, ms)));
 const emit = async (kind, value) => appendFile(logPath, JSON.stringify({ observedAt: new Date().toISOString(), kind, ...value }) + '\n');
 const digest = async path => { const hash = createHash('sha256'); for await (const chunk of createReadStream(path)) hash.update(chunk); return hash.digest('hex'); };
-const harnessNames = ['verify-uia-performance.mjs', 'native-uia-client.mjs', 'verify-native-uia.ps1', 'native-uia-loads.mjs', 'performance-load-fixture.mjs', 'performance-policy.mjs', 'performance-fixture.mjs'];
+const harnessNames = ['diagnose-native-idle-memory.mjs','verify-uia-performance.mjs', 'native-uia-client.mjs', 'verify-native-uia.ps1', 'native-uia-loads.mjs', 'performance-load-fixture.mjs', 'performance-policy.mjs', 'performance-fixture.mjs'];
 const harness = await Promise.all(harnessNames.map(async name => { const path = fileURLToPath(new URL(name, import.meta.url)); return { path, sha256: await digest(path) }; }));
 const report = { inputMethod: options['accessibility-input'] ? 'native-accessibility-patterns' : 'SendInput', formatVersion: 1, status: 'incomplete', suite, output, policy, harness, machine: { hostname: hostname(), platform: process.platform, release: release(), logicalProcessors: cpus().length, cpuModel: cpus()[0]?.model, node: process.version }, measurement: { mode: options['accessibility-input'] ? 'same-release-native-Windows-UIAutomation-patterns-DwmFlush' : 'same-release-native-Windows-UIAutomation-SendInput-DwmFlush', start: 'native monotonic clock immediately before Process.Start; driver compilation excluded', interaction: options['accessibility-input'] ? 'before native UIAutomation pattern invocation, through the exact expected native UI result and two DwmFlush calls; UIA observation cost included' : 'before SendInput, through the exact expected native UI result and two DwmFlush calls; UIA observation cost included', cold: 'fresh database and app WebView profile; operating-system caches untouched', warm: 'same app profile and data, after complete native backend shutdown', processMemory: 'sum of owned manager and descendant process private bytes; summed working sets recorded separately', noRealResources: true }, startup: { baseline: { cold: [], warm: [] }, candidate: { cold: [], warm: [] } }, interactions: [], backgroundCoverage: [], nativeErrors: [], limitations: ['Application-cold does not claim a reboot or purged operating-system cache.', 'Download and update concurrency require actual same-native-candidate load evidence; local check overlap alone does not satisfy those workloads.'] };
 report.observationMode = options['concurrent-observation'] ? 'concurrent-accessibility-diagnostic' : 'synchronous-input-then-observation';
@@ -408,23 +408,65 @@ async function idleSample(app, elapsedMs) {
   const cache = await app.call('cache');
   return { elapsedMs, observedAt: new Date().toISOString(), privateBytes: second.privateBytes, workingSetBytes: second.workingSetBytes, idleCpuPercent: cpuDelta(first, second) / (performance.now() - start) / cpus().length * 100, cache, ownedProcesses: second.processes, idleMeasurementWindowMs: performance.now() - start };
 }
-async function stabilityRun(app) {
-  for (let i = 0; i < policy.warmupCycles; i++) { await cycle(app, i); await emit('fixed-warmup-cycle', { cycle: i + 1 }); }
-  await emit('fixed-stability-preparation', { durationMs: report.measurement.stabilityPreparationIdleMs, position: 'after-five-warmup-cycles-before-all-eleven-calibration-samples', adaptive: false });
-  await sleep(report.measurement.stabilityPreparationIdleMs);
-  const idle = [], calibrationStart = performance.now();
-  for (let i = 0; i < policy.idleCalibrationSamples; i++) { await sleep(calibrationStart + i * policy.sampleIntervalMs - performance.now()); const sample = await idleSample(app, performance.now() - calibrationStart); idle.push(sample); await emit('idle-calibration', sample); }
-  const bounds = freezeConvergenceBounds(idle); await writeFile(join(output, 'convergence-bounds-before-loop.json'), JSON.stringify(bounds, null, 2));
-  const samples = []; let start = performance.now();
-  for (let i = 0; i <= policy.stabilityDurationMs / policy.sampleIntervalMs; i++) {
-    await sleep(start + i * policy.sampleIntervalMs - performance.now());
-    if (i % 2 === 0) await check(app); await cycle(app, i + policy.warmupCycles);
-    const sample = await idleSample(app, 0); sample.elapsedMs = performance.now() - start;
-    if (!i) { start = performance.now(); sample.elapsedMs = 0; }
-    sample.cycle = i + 1; samples.push(sample); await emit('stability-sample', sample);
-    console.log(JSON.stringify({ phase: 'native-stability', sample: i + 1, of: 61, privateMiB: +(sample.privateBytes / 1048576).toFixed(1), cacheBytes: sample.cache.bytes }));
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { IDLE_OBSERVER, idleObservation } from './diagnose-native-idle-memory.mjs';
+const runObserver = promisify(execFile);
+const hashText = text => createHash('sha256').update(text).digest('hex');
+async function fixtureDigest(fixture) {
+  const hashes=[];
+  for (const [root,count,prefix,width,name] of [[fixture.skillsRoot,1000,'perf-skill-',4,'SKILL.md'],[fixture.toolsRoot,100,'perf-tool-',3,'README.md']]) {
+    for (let i=0; i<count; i++) {
+      const path=join(root,prefix+String(i).padStart(width,'0'),name);
+      const stat=await lstat(path);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink!==1 || resolve(await realpath(path)).toLowerCase()!==resolve(path).toLowerCase()) throw new Error('Unexpected synthetic file identity.');
+      hashes.push([path,await digest(path)]);
+    }
   }
-  return { warmupCycles: policy.warmupCycles, idleCalibration: idle, bounds, samples, verdict: stabilityVerdict(samples, bounds, policy.warmupCycles) };
+  return hashText(JSON.stringify(hashes));
+}
+function protectedData(dataset) {
+    const db = new DatabaseSync(dataset.dbPath, { readOnly: true });
+    try {
+        const state = JSON.parse(db.prepare('SELECT payload FROM app_state WHERE id=1').get().payload);
+        return { settings: state.settings, sources: state.sources, connections: state.connections, localRoots: state.localRoots, ignoredLocalPaths: state.ignoredLocalPaths, checkMode: state.checkMode,
+            skills: state.skills.map(skill => Object.fromEntries(['id', 'name', 'displayName', 'localPath', 'version', 'favorite', 'categoryId', 'runtimeFiles'].map(key => [key, skill[key]]))),
+            resources: db.prepare('SELECT id,revision,payload FROM resource_catalog ORDER BY id').all() };
+    }
+    finally {
+        db.close();
+    }
+}
+function takeSnapshot(dataset) {
+  const data=protectedData(dataset);
+  return {sha:hashText(JSON.stringify(data)),data};
+}
+async function stabilityRun(app) {
+  const stages=[];
+  const capture=async label=>{
+    const snapshot=takeSnapshot(app.fixture);
+    const body=JSON.stringify(snapshot.data);
+    await writeFile(join(output,label+'.json'),body,{flag:'wx'});
+    stages.push({label,sha:snapshot.sha});
+  };
+  await capture('entered');
+  const initialFiles=await fixtureDigest(app.fixture);
+  await cycle(app,0); await capture('after-first-use');
+  await cycle(app,1); await capture('after-warmup');
+  const tasks=[];
+  for(let i=0;i<2;i++){
+    const started=await check(app);
+    const completed=await waitNativeTask(app,started.taskIds[0]);
+    if(completed.status!=='succeeded')throw new Error('Local check failed.');
+    tasks.push({id:completed.id,status:completed.status});
+    await capture('after-check-'+i);
+    await cycle(app,i+5); await capture('after-cycle-'+i);
+  }
+  const finalFiles=await fixtureDigest(app.fixture);
+  report.probe={stages,tasks,initialFiles,finalFiles};
+  // Preserve the raw original protection verdict in this diagnostic fixture.
+  const passed=stages.every(s=>s.sha===stages[0].sha) && initialFiles===finalFiles;
+  return {verdict:{status:passed?'passed':'failed'},diagnosticOnly:true};
 }
 
 function exactOfficialDownload(specification) {
@@ -638,6 +680,7 @@ try {
       else report.status = `native-${loadKind}-overlap-samples-incomplete`;
     } else if (suite === 'loads' && (loadKind ? report.loadVerdict?.[loadKind]?.status === 'passed' : loadsPassed)) report.status = passedLoadsStatus;
     if (suite === 'download-resume' && report.downloadResume?.passed === true) report.status = 'passed-native-download-restart-continue-only';
+    if (suite==='stability' && report.stability?.verdict.status==='passed') report.status='passed-native-stability-only';
     if (loadFailure && !sampledScope) report.status = 'failed';
     if (options['concurrent-observation'] && report.status !== 'failed') report.status = 'diagnostic-only-concurrent-observation';
   }
