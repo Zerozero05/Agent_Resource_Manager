@@ -1,5 +1,15 @@
 # v0.3.0-dev.1
 
+<a id="windows-preview-88a60d5"></a>
+
+## Windows 测试分支验收（2026-12-03）
+
+Windows x64 试用版对应提交 `88a60d5`。可从构建作业下载工件；其中的程序和下面的整机实测使用相同的 EXE。SHA-256 为 `26e40cde8da020a07c1c60d542f6b500f3f3627ed9d39109566e88a2016962d3`。[下载测试工件](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46879882180/artifacts/15602319436)
+
+技能列表可点击名称看说明，更新与编辑在同一行的「操作」中。工具动作、编辑与启停也收在「操作」。测试分支通过了 798 项前端及 990 项 Rust 测试，17 项按项目原配置忽略。[Windows 构建](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46879882180)
+
+在 1,000 个合成 Skill 和 100 个工具上连续运行 30 分 04 秒，61 轮操作与 31 次检查均完成，程序正常退出。1,100 个源文件以及管理字段的值和数组顺序核对一致。空闲 CPU P95 为 0.128%，低于 2% 上限。尾段内存波动 41.66 MiB（上限 32），中位增量 16.09 MiB（上限 16），斜率 2.965 MiB/分钟（上限 0.5）。该版可试用，整机内存验收未通过。不同缩放比例的实体双屏仍待验。[整机作业与原始数据](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46888796259)
+
 ## 本地界面试用（2026-11-30）
 
 本地便携修订包使用 `启动试用版.cmd` 和 `app/agent-resource-manager.exe` 两个入口。默认数据库均为包根下的 `data/manager.sqlite3`。脚本固定本次试用的数据目录，直接启动 EXE 使用常规保存位置设置。每个独立解包目录有自己的试用数据。[打包修正](../CHANGELOG.md#portable-preview-path-20261130)

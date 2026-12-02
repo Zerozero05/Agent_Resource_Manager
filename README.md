@@ -8,7 +8,7 @@ Windows-first desktop manager for local and GitHub Agent Skills and independent 
 
 本轮更新了设置目录、主题预览、技能列表、变化页和总览。侧栏收放时可在原位打开操作记录。[界面改动](CHANGELOG.md#workspace-layout-20261130) 这版同时保留了全库检查优化，1,000 个合成 Skill、100 个工具的后台检查耗时中位数从 3.03 秒降到 2.35 秒。[后台对照与测量范围](docs/RELEASE_v0.3.0-dev.1.md#local-check-20261130)
 
-Windows x64 便携包可在独立数据目录中试用。若已有管理器界面运行，先在右上角「？」选择「完全退出管理器」，再打开试用程序。上一候选 `00b0f6e` 的 1,200 次原生交互最长 366.13 ms，12 组均达到约定的有限超时标准，原定 P95 200 ms 均未达到。连续运行 30 分钟后正常退出，尾段内存波动 41.45 MiB，高于 32 MiB 上限。[上一候选 Windows 实测](docs/RELEASE_v0.3.0-dev.1.md#preview-00b0f6e)
+Windows x64 便携包使用独立试用数据。已有管理器运行时，先在右上角「？」选择「完全退出管理器」。`88a60d5` 已完成 30 分钟整机实测，61 轮操作成功，三项内存指标仍超出计划上限。[下载测试工件](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46879882180/artifacts/15602319436) · [测试结果与既有记录](docs/RELEASE_v0.3.0-dev.1.md#windows-preview-88a60d5)
 
 程序、管理数据、缓存和导出的位置可在设置中查看和调整。全新 v0.3 便携包的管理数据位于包根目录的 `data` 子目录。既有 Skill 与工具保留原位置。本机路径示例见下方使用说明。
 
