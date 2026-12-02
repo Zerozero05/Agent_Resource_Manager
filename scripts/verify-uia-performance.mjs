@@ -102,7 +102,7 @@ const output = await mkdtemp(join(approved, 'uia-performance-')), logPath = join
 const sleep = ms => new Promise(done => setTimeout(done, Math.max(0, ms)));
 const emit = async (kind, value) => appendFile(logPath, JSON.stringify({ observedAt: new Date().toISOString(), kind, ...value }) + '\n');
 const digest = async path => { const hash = createHash('sha256'); for await (const chunk of createReadStream(path)) hash.update(chunk); return hash.digest('hex'); };
-const harnessNames = ['verify-uia-performance.mjs', 'native-uia-client.mjs', 'verify-native-uia.ps1', 'native-uia-loads.mjs', 'performance-load-fixture.mjs', 'performance-policy.mjs', 'performance-fixture.mjs'];
+const harnessNames = ['diagnose-native-idle-memory.mjs','verify-uia-performance.mjs', 'native-uia-client.mjs', 'verify-native-uia.ps1', 'native-uia-loads.mjs', 'performance-load-fixture.mjs', 'performance-policy.mjs', 'performance-fixture.mjs'];
 const harness = await Promise.all(harnessNames.map(async name => { const path = fileURLToPath(new URL(name, import.meta.url)); return { path, sha256: await digest(path) }; }));
 const report = { inputMethod: options['accessibility-input'] ? 'native-accessibility-patterns' : 'SendInput', formatVersion: 1, status: 'incomplete', suite, output, policy, harness, machine: { hostname: hostname(), platform: process.platform, release: release(), logicalProcessors: cpus().length, cpuModel: cpus()[0]?.model, node: process.version }, measurement: { mode: options['accessibility-input'] ? 'same-release-native-Windows-UIAutomation-patterns-DwmFlush' : 'same-release-native-Windows-UIAutomation-SendInput-DwmFlush', start: 'native monotonic clock immediately before Process.Start; driver compilation excluded', interaction: options['accessibility-input'] ? 'before native UIAutomation pattern invocation, through the exact expected native UI result and two DwmFlush calls; UIA observation cost included' : 'before SendInput, through the exact expected native UI result and two DwmFlush calls; UIA observation cost included', cold: 'fresh database and app WebView profile; operating-system caches untouched', warm: 'same app profile and data, after complete native backend shutdown', processMemory: 'sum of owned manager and descendant process private bytes; summed working sets recorded separately', noRealResources: true }, startup: { baseline: { cold: [], warm: [] }, candidate: { cold: [], warm: [] } }, interactions: [], backgroundCoverage: [], nativeErrors: [], limitations: ['Application-cold does not claim a reboot or purged operating-system cache.', 'Download and update concurrency require actual same-native-candidate load evidence; local check overlap alone does not satisfy those workloads.'] };
 report.observationMode = options['concurrent-observation'] ? 'concurrent-accessibility-diagnostic' : 'synchronous-input-then-observation';
@@ -408,23 +408,143 @@ async function idleSample(app, elapsedMs) {
   const cache = await app.call('cache');
   return { elapsedMs, observedAt: new Date().toISOString(), privateBytes: second.privateBytes, workingSetBytes: second.workingSetBytes, idleCpuPercent: cpuDelta(first, second) / (performance.now() - start) / cpus().length * 100, cache, ownedProcesses: second.processes, idleMeasurementWindowMs: performance.now() - start };
 }
-async function stabilityRun(app) {
-  for (let i = 0; i < policy.warmupCycles; i++) { await cycle(app, i); await emit('fixed-warmup-cycle', { cycle: i + 1 }); }
-  await emit('fixed-stability-preparation', { durationMs: report.measurement.stabilityPreparationIdleMs, position: 'after-five-warmup-cycles-before-all-eleven-calibration-samples', adaptive: false });
-  await sleep(report.measurement.stabilityPreparationIdleMs);
-  const idle = [], calibrationStart = performance.now();
-  for (let i = 0; i < policy.idleCalibrationSamples; i++) { await sleep(calibrationStart + i * policy.sampleIntervalMs - performance.now()); const sample = await idleSample(app, performance.now() - calibrationStart); idle.push(sample); await emit('idle-calibration', sample); }
-  const bounds = freezeConvergenceBounds(idle); await writeFile(join(output, 'convergence-bounds-before-loop.json'), JSON.stringify(bounds, null, 2));
-  const samples = []; let start = performance.now();
-  for (let i = 0; i <= policy.stabilityDurationMs / policy.sampleIntervalMs; i++) {
-    await sleep(start + i * policy.sampleIntervalMs - performance.now());
-    if (i % 2 === 0) await check(app); await cycle(app, i + policy.warmupCycles);
-    const sample = await idleSample(app, 0); sample.elapsedMs = performance.now() - start;
-    if (!i) { start = performance.now(); sample.elapsedMs = 0; }
-    sample.cycle = i + 1; samples.push(sample); await emit('stability-sample', sample);
-    console.log(JSON.stringify({ phase: 'native-stability', sample: i + 1, of: 61, privateMiB: +(sample.privateBytes / 1048576).toFixed(1), cacheBytes: sample.cache.bytes }));
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { IDLE_OBSERVER, idleObservation } from './diagnose-native-idle-memory.mjs';
+const runObserver = promisify(execFile);
+const hashText = text => createHash('sha256').update(text).digest('hex');
+async function fixtureDigest(fixture) {
+  const hashes=[];
+  for (const [root,count,prefix,width,name] of [[fixture.skillsRoot,1000,'perf-skill-',4,'SKILL.md'],[fixture.toolsRoot,100,'perf-tool-',3,'README.md']]) {
+    for (let i=0; i<count; i++) {
+      const path=join(root,prefix+String(i).padStart(width,'0'),name);
+      const stat=await lstat(path);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink!==1 || resolve(await realpath(path)).toLowerCase()!==resolve(path).toLowerCase()) throw new Error('Unexpected synthetic file identity.');
+      hashes.push([path,await digest(path)]);
+    }
   }
-  return { warmupCycles: policy.warmupCycles, idleCalibration: idle, bounds, samples, verdict: stabilityVerdict(samples, bounds, policy.warmupCycles) };
+  return hashText(JSON.stringify(hashes));
+}
+function protectedData(dataset) {
+    const db = new DatabaseSync(dataset.dbPath, { readOnly: true });
+    try {
+        const state = JSON.parse(db.prepare('SELECT payload FROM app_state WHERE id=1').get().payload);
+        return { settings: state.settings, sources: state.sources, connections: state.connections, localRoots: state.localRoots, ignoredLocalPaths: state.ignoredLocalPaths, checkMode: state.checkMode,
+            skills: state.skills.map(skill => Object.fromEntries(['id', 'name', 'displayName', 'localPath', 'version', 'favorite', 'categoryId', 'runtimeFiles'].map(key => [key, skill[key]]))),
+            resources: db.prepare('SELECT id,revision,payload FROM resource_catalog ORDER BY id').all() };
+    }
+    finally {
+        db.close();
+    }
+}
+function normalizedSettingsOrder(serialized) {
+  const data=JSON.parse(serialized);
+  // The first native check rewrites these exact JSON objects in sorted-key order.
+  // Preserve all array order, field membership/values and every other member.
+  const stableObject=obj=>Object.fromEntries(Object.keys(obj).sort().map(key=>[key,obj[key]]));
+  data.settings=stableObject(data.settings);
+  data.settings.categories=data.settings.categories.map(stableObject);
+  return JSON.stringify(data);
+}
+async function stabilityRun(app) {
+  const observer = join(output, 'resource-sampler.ps1');
+  await writeFile(observer, IDLE_OBSERVER, { flag: 'wx' });
+  const spec = Buffer.from(JSON.stringify({ pid: app.identity.pid, creationFileTime: String(app.identity.creationFileTime), executable: app.info.path, dataDir: app.fixture.dataDir })).toString('base64');
+  const state = { failed: [], warmup: [], calibration: [], samples: [], checks: [], cycles: [] };
+  report.resourceSoak = state;
+  let stopInput = false;
+  let busy = false;
+  async function fault(phase, index, error) {
+    const failure = { phase, index, error: String(error?.message ?? error) };
+    state.failed.push(failure);
+    await emit('soak-failure', failure);
+  }
+  async function guard() {
+    const identity = await app.call('windowIdentity');
+    if (!ownedForeground(identity, app.identity)) {
+      stopInput = true;
+      throw new Error('Foreground ownership changed; subsequent UI input stopped.');
+    }
+  }
+  const interactionDriver = { ...app, call: async (op, fields) => {
+    await guard();
+    const result = await app.call(op, fields);
+    await guard();
+    if (result?.pid && (result.pid !== app.identity.pid || result.windowHandle !== app.identity.windowHandle || result.creationFileTime !== app.identity.creationFileTime)) throw new Error('Received a different native control identity.');
+    await emit('soak-native-action', {op, fields, pid: app.identity.pid, windowHandle:app.identity.windowHandle, creationFileTime: app.identity.creationFileTime, result: op === 'tasks' ? { count: result.tasks.length } : result});
+    return result;
+  }};
+  async function runCycle(index, warmup) {
+    if (stopInput) { await fault('inputs-stopped', index, 'Owned foreground previously lost'); return; }
+    try {
+      if (!warmup && index % 2 === 0) {
+        const value = await check(interactionDriver);
+        state.checks.push({ index, ...value });
+      }
+      await cycle(interactionDriver, index + (warmup ? 0 : policy.warmupCycles));
+      (warmup ? state.warmup : state.cycles).push(index);
+    } catch (error) { await fault(warmup ? 'warmup-interaction' : 'interaction', index, error); }
+  }
+  async function observe(phase, index) {
+    const overlappedAtStart = busy;
+    const { stdout } = await runObserver('pwsh.exe',['-NoProfile','-NonInteractive','-File',observer,'-Mode','sample','-Spec',spec],{ windowsHide:true, timeout:20000, maxBuffer:512 * 1024 });
+    const raw = JSON.parse(stdout);
+    if (!raw.ok) throw new Error('Read-only sampler rejected observation: ' + raw.errorType);
+    const obs = idleObservation(raw, app.identity, cpus().length);
+    const overlap = overlappedAtStart || busy;
+    if (overlap) await fault('sample-during-interaction', index, 'Interaction active during idle sample.');
+    await emit('soak-raw-observation',{phase,index,raw,overlap});
+    return { ...obs, overlap, observedAt: new Date().toISOString() };
+  }
+  const protectedBefore = JSON.stringify(protectedData(app.fixture));
+  const filesBefore = await fixtureDigest(app.fixture);
+  for (let i=0; i<policy.warmupCycles; i++) await runCycle(i,true);
+  await emit('fixed-stability-preparation', { durationMs: report.measurement.stabilityPreparationIdleMs });
+  await sleep(report.measurement.stabilityPreparationIdleMs);
+  const calStart = performance.now();
+  for (let i=0; i<policy.idleCalibrationSamples; i++) {
+    await sleep(calStart+i*policy.sampleIntervalMs-performance.now());
+    try { const s=await observe('calibration',i); s.elapsedMs=performance.now()-calStart; state.calibration.push(s); await emit('idle-calibration',s); }
+    catch (e) { await fault('calibration',i,e); }
+  }
+  let bounds;
+  if (state.calibration.length === policy.idleCalibrationSamples) {
+    bounds = freezeConvergenceBounds(state.calibration);
+    await writeFile(join(output,'convergence-bounds-before-loop.json'),JSON.stringify(bounds,null,2));
+  }
+  let origin=performance.now(),first=origin;
+  let worker=Promise.resolve();
+  for (let i=0; i<=policy.stabilityDurationMs/policy.sampleIntervalMs; i++) {
+    await sleep(origin+i*policy.sampleIntervalMs-performance.now());
+    if (busy) await fault('work-overran-next-cycle',i,'Previous native interaction has not finished.');
+    else {
+      busy=true;
+      worker=runCycle(i,false).catch(e=>fault('worker',i,e)).finally(()=>{busy=false;});
+    }
+    // Independent process and backend-only observation keep a missing UI control
+    // from suppressing process sampling. Preserve the idle window after input.
+    await sleep(origin+i*policy.sampleIntervalMs+14000-performance.now());
+    try {
+      const s=await observe('stability',i),end=performance.now();
+      if (!i) first=end;
+      s.elapsedMs=end-first; s.cycle=i+1; state.samples.push(s); await emit('stability-sample',s);
+      if (!i) origin=end-14000;
+    } catch (e) { await fault('stability-sampling',i,e); }
+  }
+  await worker;
+  await waitTasks(app);
+  const protectedAfter = JSON.stringify(protectedData(app.fixture));
+  const filesAfter = await fixtureDigest(app.fixture);
+  state.protection = { metadataBefore:hashText(protectedBefore),metadataAfter:hashText(protectedAfter), filesBefore, filesAfter, fileCount:1100 };
+  await writeFile(join(output,'catalog-before.json'),protectedBefore,{flag:'wx'});
+  await writeFile(join(output,'catalog-after.json'),protectedAfter,{flag:'wx'});
+  state.protection.semanticBefore=hashText(normalizedSettingsOrder(protectedBefore));
+  state.protection.semanticAfter=hashText(normalizedSettingsOrder(protectedAfter));
+  if (state.protection.semanticBefore !== state.protection.semanticAfter || filesAfter !== filesBefore) await fault('data-protection',-1,'Protected catalogue or synthetic files changed.');
+  const metrics = bounds ? stabilityVerdict(state.samples,bounds,state.warmup.length) : {status:'incomplete',reason:'Incomplete calibration'};
+  const complete = !state.failed.length && state.checks.length===31 && state.cycles.length===61 && state.warmup.length===5 && state.samples.length===61;
+  return { warmupCycles:state.warmup.length,idleCalibration:state.calibration,bounds,samples:state.samples,metricVerdict:metrics,
+    verdict:{...metrics,status:complete?metrics.status:'failed'},workCompleted:complete };
 }
 
 function exactOfficialDownload(specification) {
@@ -638,6 +758,7 @@ try {
       else report.status = `native-${loadKind}-overlap-samples-incomplete`;
     } else if (suite === 'loads' && (loadKind ? report.loadVerdict?.[loadKind]?.status === 'passed' : loadsPassed)) report.status = passedLoadsStatus;
     if (suite === 'download-resume' && report.downloadResume?.passed === true) report.status = 'passed-native-download-restart-continue-only';
+    if (suite==='stability' && report.stability?.verdict.status==='passed') report.status='passed-native-stability-only';
     if (loadFailure && !sampledScope) report.status = 'failed';
     if (options['concurrent-observation'] && report.status !== 'failed') report.status = 'diagnostic-only-concurrent-observation';
   }
