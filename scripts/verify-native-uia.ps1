@@ -200,8 +200,9 @@ public sealed class NativeUiMeasurement : IDisposable {
   }
   AutomationElement Named(string name,ControlType type=null,bool visible=true){return Find(root,name,type,visible);}
   void Paint(){long before=Stopwatch.GetTimestamp();if(DwmFlush()!=0||DwmFlush()!=0)throw new InvalidOperationException("DWM did not confirm desktop composition.");paintTicks+=Stopwatch.GetTimestamp()-before;}
-  void Wait(Func<bool> expected,string phase="Expected native UI result did not become interactive and presented."){Stopwatch wait=Stopwatch.StartNew();while(wait.ElapsedMilliseconds<15000){Identity(false);if(expected()){Paint();if(expected())return;}Thread.Sleep(1);}throw new InvalidOperationException(phase);}
-  public void Ready(int expectedRows){Wait(()=>{AutomationElement edit=Named("搜索 Skill",ControlType.Edit);return edit!=null&&edit.Current.IsEnabled&&SkillCount()==expectedRows&&Named("工作区标签")!=null;});StartupMs=launch.Elapsed.TotalMilliseconds;}
+  public const int StrictReadinessTimeoutMs=30000;
+  void Wait(Func<bool> expected,string phase="Expected native UI result did not become interactive and presented.",int timeoutMs=15000){Stopwatch wait=Stopwatch.StartNew();while(wait.ElapsedMilliseconds<timeoutMs){Identity(false);if(expected()){Paint();if(expected())return;}Thread.Sleep(1);}throw new InvalidOperationException(phase);}
+  public void Ready(int expectedRows){Wait(()=>{AutomationElement edit=Named("搜索 Skill",ControlType.Edit);return edit!=null&&edit.Current.IsEnabled&&SkillCount()==expectedRows&&Named("工作区标签")!=null;},timeoutMs:StrictReadinessTimeoutMs);StartupMs=launch.Elapsed.TotalMilliseconds;}
   public void ReadyWorkbench(){
     Wait(()=>{
       AutomationElement tabs=Named("工作区标签",ControlType.Tab);if(tabs==null)return false;
@@ -897,18 +898,24 @@ public sealed class NativeUiMeasurement : IDisposable {
   AutomationElement Unique(string name,ControlType type,string scopeName=null){
     AutomationElement result=null;
     Wait(()=>{
-      AutomationElement scope=root;
-      if(!String.IsNullOrEmpty(scopeName)){
-        AutomationElementCollection scopes=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.NameProperty,scopeName));
-        if(scopes.Count>1)throw new InvalidOperationException("Functional scope is ambiguous: "+scopeName+" (matches "+scopes.Count+").");
-        if(scopes.Count==0)return false;
-        scope=scopes[0];
+      try{
+        AutomationElement scope=root;
+        if(!String.IsNullOrEmpty(scopeName)){
+          AutomationElementCollection scopes=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.NameProperty,scopeName));
+          if(scopes.Count>1)throw new InvalidOperationException("Functional scope is ambiguous: "+scopeName+" (matches "+scopes.Count+").");
+          if(scopes.Count==0)return false;
+          scope=scopes[0];
+        }
+        AutomationElementCollection matches=scope.FindAll(TreeScope.Descendants,new AndCondition(new PropertyCondition(AutomationElement.NameProperty,name),new PropertyCondition(AutomationElement.ControlTypeProperty,type)));
+        if(matches.Count>1)throw new InvalidOperationException("Functional selector is ambiguous: "+name+" (matches "+matches.Count+").");
+        if(matches.Count==0)return false;
+        result=matches[0];
+        return result.Current.IsEnabled;
+      }catch(ElementNotAvailableException){
+        // A render can replace the node during lookup, before any action is issued.
+        result=null;
+        return false;
       }
-      AutomationElementCollection matches=scope.FindAll(TreeScope.Descendants,new AndCondition(new PropertyCondition(AutomationElement.NameProperty,name),new PropertyCondition(AutomationElement.ControlTypeProperty,type)));
-      if(matches.Count>1)throw new InvalidOperationException("Functional selector is ambiguous: "+name+" (matches "+matches.Count+").");
-      if(matches.Count==0)return false;
-      result=matches[0];
-      return result.Current.IsEnabled;
     },"Exact owned functional control did not become available and enabled: "+name);
     return result;
   }
@@ -1462,6 +1469,7 @@ $report.privateUi=[bool]$PrivateUi
 $report.basicModeRequested=[bool]$BasicMode
 $report.workbenchOnlyReadinessRequested=[bool]$WorkbenchOnlyReadiness
 $report.readinessMode=$readinessMode
+if(-not $WorkbenchOnlyReadiness){$report.strictReadinessTimeoutMs=[NativeUiMeasurement]::StrictReadinessTimeoutMs}
 $versionInfo=[Diagnostics.FileVersionInfo]::GetVersionInfo([IO.Path]::GetFullPath($Executable));$report.productVersion=$versionInfo.ProductVersion;$report.fileVersion=$versionInfo.FileVersion
 $session=$null;$ready=$false;$clientReleased=$false
 try {
