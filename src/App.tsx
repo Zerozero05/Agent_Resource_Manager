@@ -246,6 +246,39 @@ function CodeBlock({ children, onCopy }: { children: ReactNode; onCopy: (text: s
   const ref = useRef<HTMLPreElement>(null);
   return <div className="code-block"><button className="code-copy" onClick={() => onCopy(ref.current?.innerText || '')} title="复制代码" aria-label="复制代码"><Copy size={14} /></button><pre ref={ref}>{children}</pre></div>;
 }
+type DocumentMarkdownProps = {
+  documentSkillId: string; version: 'installed' | 'latest'; documentLocal: boolean;
+  documentLinkPath: string; documentLinkSource?: string; resolvedDocumentCommit?: string; documentLinkRef: string;
+  paneRoot: React.RefObject<HTMLDivElement | null>; children: string;
+  setDocumentPath: (path: string) => void; setDocumentCommit: (commit?: string) => void;
+  external: (url: string) => Promise<boolean>; notify: (tone: Notice['tone'], message: string) => void; copy: (text: string) => void;
+};
+function DocumentMarkdown({ documentSkillId, version, documentLocal, documentLinkPath, documentLinkSource, resolvedDocumentCommit, documentLinkRef,
+  paneRoot, setDocumentPath, setDocumentCommit, external, notify, copy, children }: DocumentMarkdownProps) {
+  const documentComponents = useMemo<Components>(() => {
+    return {
+      ...markdownHeadings,
+      a: ({ href, children }) => <a href={href || '#'} onClick={event => {
+        event.preventDefault();
+        if (!href) return;
+        if (/^https?:\/\//i.test(href)) { void external(href); return; }
+        if (href.startsWith('#')) { if (paneRoot.current) scrollToPaneAnchor(paneRoot.current, decodeURIComponent(href.slice(1))); return; }
+        try {
+          const path = resolveDocPath(documentLinkPath, href);
+          if (/\.(md|markdown)$/i.test(path)) {
+            setDocumentPath(path);
+            setDocumentCommit(resolvedDocumentCommit);
+          } else if (documentLinkSource && documentLinkSource !== '本地运行文件') {
+            void external(`https://github.com/${documentLinkSource}/blob/${encodeURIComponent(documentLinkRef)}/${path.split('/').map(encodeURIComponent).join('/')}`);
+          } else notify('info', '请在文件页或外部编辑器中打开该文件。');
+        } catch (error) { notify('error', errText(error)); }
+      }}>{children}<ArrowUpRight size={11} className="inline-link-icon" /></a>,
+      img: ({ src, alt }) => <AuthImage src={src} alt={alt} skillId={documentSkillId} version={version} documentPath={documentLinkPath} remoteCommit={resolvedDocumentCommit} localOrigin={documentLocal} />,
+      pre: ({ children }) => <CodeBlock onCopy={copy}>{children}</CodeBlock>,
+    };
+  }, [documentSkillId, documentLinkPath, documentLinkSource, resolvedDocumentCommit, documentLinkRef, version, documentLocal, external, notify, copy, paneRoot, setDocumentPath, setDocumentCommit]);
+  return <MarkdownRenderer components={documentComponents}>{children}</MarkdownRenderer>;
+}
 function RuntimeWarnings({ warnings, issues }: { warnings?: string[]; issues?: RuntimeIssue[] }) {
   return <RuntimeChecks issues={issues} warnings={warnings} />;
 }
@@ -1242,34 +1275,6 @@ export default function SessionApp() {
     setTokenLinkStatus(opened ? '已交给默认浏览器打开。请在 GitHub 仅选择目标仓库，再生成令牌。' : '浏览器未能打开。请复制创建链接，在浏览器地址栏粘贴打开。');
   }
   const copy = useCallback(async (text: string) => { try { await navigator.clipboard.writeText(text); notify('success', '已复制。'); } catch (error) { notify('error', `复制失败：${errText(error)}`); } }, [notify]);
-  const documentSkillId = selected?.id;
-  const documentLinkPath = doc?.documentPath || `${selected?.remotePath || ''}/README.md`;
-  const documentLinkSource = doc?.source;
-  const resolvedDocumentCommit = doc?.commit || documentCommit;
-  const documentLinkRef = resolvedDocumentCommit || (version === 'installed' ? selected?.installedCommit || selected?.commit || 'HEAD' : selected?.commit || 'HEAD');
-  const documentComponents = useMemo<Components>(() => {
-    if (!documentSkillId) return markdownHeadings;
-    return {
-      ...markdownHeadings,
-      a: ({ href, children }) => <a href={href || '#'} onClick={event => {
-        event.preventDefault();
-        if (!href) return;
-        if (/^https?:\/\//i.test(href)) { void external(href); return; }
-        if (href.startsWith('#')) { if (paneRoot.current) scrollToPaneAnchor(paneRoot.current, decodeURIComponent(href.slice(1))); return; }
-        try {
-          const path = resolveDocPath(documentLinkPath, href);
-          if (/\.(md|markdown)$/i.test(path)) {
-            setDocumentPath(path);
-            setDocumentCommit(resolvedDocumentCommit);
-          } else if (documentLinkSource && documentLinkSource !== '本地运行文件') {
-            void external(`https://github.com/${documentLinkSource}/blob/${encodeURIComponent(documentLinkRef)}/${path.split('/').map(encodeURIComponent).join('/')}`);
-          } else notify('info', '请在文件页或外部编辑器中打开该文件。');
-        } catch (error) { notify('error', errText(error)); }
-      }}>{children}<ArrowUpRight size={11} className="inline-link-icon" /></a>,
-      img: ({ src, alt }) => <AuthImage src={src} alt={alt} skillId={documentSkillId} version={version} documentPath={documentLinkPath} remoteCommit={resolvedDocumentCommit} localOrigin={documentLocal} />,
-      pre: ({ children }) => <CodeBlock onCopy={copy}>{children}</CodeBlock>,
-    };
-  }, [documentSkillId, documentLinkPath, documentLinkSource, resolvedDocumentCommit, documentLinkRef, version, documentLocal, external, notify, copy]);
   function share(skill: Skill) { const commit = skill.baselineCommit || skill.commit; if (!skill.repo || !commit) { notify('info', '此 Skill 尚无远端固定版本，可导出运行包分享。'); return; } const suffix = skill.remotePath ? `/${skill.remotePath.split('/').map(encodeURIComponent).join('/')}` : ''; void copy(`https://github.com/${skill.repo}/tree/${encodeURIComponent(commit)}${suffix}`); if (skill.private) notify('info', '这是私有仓库链接，接收者需要具备仓库访问权限。'); }
   function resetAutoMatch(skillId: string) { for (const key of autoMatchAttempts.current) if (JSON.parse(key)[0] === skillId) autoMatchAttempts.current.delete(key); }
   function refreshInventory(skillId: string) { inventoryGeneration.current += 1; resetAutoMatch(skillId); for (const cache of [inventoryCache.current, inventoryPending.current]) for (const key of cache.keys()) if (JSON.parse(key)[0] === skillId) cache.delete(key); fileRequestId.current += 1; setFileContent(null); setInventoryRefresh(value => value + 1); }
@@ -1719,7 +1724,12 @@ export default function SessionApp() {
                   <article className="markdown" data-outline-document={`${doc.documentPath || doc.source || selected.id}:${doc.commit || documentCommit || selected.commit || version}`}>
                     <Suspense fallback={<p className="document-read-status" role="status">正在准备说明显示…</p>}>
                       <DocumentAssetReadContext.Provider value={`${docKey}:${documentAssetRefresh}`}>
-                        <MarkdownRenderer components={documentComponents}>{doc.markdown.slice(bodyStart)}</MarkdownRenderer>
+                        <DocumentMarkdown documentSkillId={selected.id} version={version} documentLocal={documentLocal}
+                          documentLinkPath={doc.documentPath || `${selected.remotePath || ''}/README.md`} documentLinkSource={doc.source}
+                          resolvedDocumentCommit={doc.commit || documentCommit} documentLinkRef={doc.commit || documentCommit || (version === 'installed' && selected.installedCommit) || selected.commit || 'HEAD'}
+                          paneRoot={paneRoot} setDocumentPath={setDocumentPath} setDocumentCommit={setDocumentCommit} external={external} notify={notify} copy={copy}>
+                          {doc.markdown.slice(bodyStart)}
+                        </DocumentMarkdown>
                       </DocumentAssetReadContext.Provider>
                     </Suspense>
                   </article>

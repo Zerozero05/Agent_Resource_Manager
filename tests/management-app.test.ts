@@ -1155,9 +1155,12 @@ test('unchanged Skill documentation keeps focused links, images and code across 
 
 test('historical document relative assets open from the returned document source rather than the rebound Skill repository', async () => {
   const f = await fixture({ state: sourceSnapshot(), draft: { libraryMode: 'details', selectedId: 'alpha', tab: 'docs', version: 'installed' }, nativeRead: action => {
-    assert.equal(action, 'get_document'); return { markdown: '[历史图片](images/example.png)', documentPath: 'skills/alpha/README.md', source: 'original/skills', commit: 'installed-sha', checkedAt: '' };
+    if (action === 'get_doc_asset') return { dataUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' };
+    assert.equal(action, 'get_document'); return { markdown: '[历史图片](images/example.png)\n\n![插图](images/example.png)', documentPath: 'skills/alpha/README.md', source: 'original/skills', commit: 'installed-sha', checkedAt: '' };
   } });
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 35)); });
+  assert.deepEqual(f.calls.find(call => call.action === 'get_doc_asset')?.args, { action: 'get_doc_asset', skillId: 'alpha', version: 'installed', path: 'skills/alpha/images/example.png', remoteCommit: 'installed-sha' });
+  assert(f.pane().querySelector('article.markdown img[alt="插图"]'));
   const link = [...f.pane().querySelectorAll('article.markdown a')].find(node => node.textContent?.includes('历史图片'))!; assert(link); await click(link);
   const open = f.calls.find(call => call.action === 'openUrl')!; assert(open); assert.deepEqual(open.args, ['https://github.com/original/skills/blob/installed-sha/skills/alpha/images/example.png']);
 });
