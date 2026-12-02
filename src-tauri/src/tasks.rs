@@ -1,4 +1,6 @@
 //! Background operations share one durable state writer, never a long I/O lock.
+mod check_columns;
+
 use crate::model::{now, Manager, ManagerRuntime, State, TaskHistoryRow, TaskHistoryWrite};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -54,6 +56,7 @@ type ProgressSink = Arc<dyn Fn(&str, Option<usize>, Option<usize>) + Send + Sync
 // History and waiting callers share one lossless payload. Repeated checks can
 // return the whole library; keeping two JSON trees per record grows with it.
 struct TaskResult {
+    shared_skills: Option<Arc<Vec<u8>>>,
     bytes: Vec<u8>,
     compressed: bool,
     check_changed: bool,
@@ -80,6 +83,7 @@ impl TaskResult {
                 bytes = serde_json::to_vec(value).expect("serializable task result");
             }
             return Self {
+                shared_skills: None,
                 bytes,
                 compressed,
                 check_changed,
@@ -95,6 +99,7 @@ impl TaskResult {
                         // The history keeps this payload after the encoder is gone.
                         packed.shrink_to_fit();
                         return Self {
+                            shared_skills: None,
                             bytes: packed,
                             compressed: true,
                             check_changed,
@@ -104,13 +109,14 @@ impl TaskResult {
             }
         }
         Self {
+            shared_skills: None,
             bytes,
             compressed: false,
             check_changed,
         }
     }
 
-    fn write_check(value: &Value, output: impl Write) -> std::io::Result<u64> {
+    fn write_check(value: &impl Serialize, output: impl Write) -> std::io::Result<u64> {
         let encoder = flate2::write::ZlibEncoder::new(output, flate2::Compression::fast());
         let mut writer = std::io::BufWriter::with_capacity(16 * 1024, encoder);
         serde_json::to_writer(&mut writer, value)?;
@@ -119,17 +125,22 @@ impl TaskResult {
         Ok(encoder.total_in())
     }
 
+    fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
+        let mut raw = Vec::new();
+        flate2::read::ZlibDecoder::new(bytes)
+            .read_to_end(&mut raw)
+            .map_err(|error| format!("无法读取任务结果：{error}"))?;
+        serde_json::from_slice(&raw).map_err(|error| format!("无法读取任务结果：{error}"))
+    }
+
     fn read(&self) -> Result<Value, String> {
-        let mut unpacked = Vec::new();
-        let bytes = if self.compressed {
-            flate2::read::ZlibDecoder::new(self.bytes.as_slice())
-                .read_to_end(&mut unpacked)
-                .map_err(|error| format!("无法读取任务结果：{error}"))?;
-            unpacked.as_slice()
-        } else {
-            self.bytes.as_slice()
-        };
-        serde_json::from_slice(bytes).map_err(|error| format!("无法读取任务结果：{error}"))
+        if let Some(fixed) = &self.shared_skills {
+            return check_columns::read(fixed, &self.bytes);
+        }
+        if self.compressed {
+            return Self::decode(&self.bytes);
+        }
+        serde_json::from_slice(&self.bytes).map_err(|error| format!("无法读取任务结果：{error}"))
     }
 }
 thread_local! { static PROGRESS: RefCell<Option<ProgressSink>> = const { RefCell::new(None) }; }
@@ -330,6 +341,8 @@ struct TaskRetentionCounts {
     #[serde(skip)]
     result_addresses: BTreeSet<usize>,
     #[serde(skip)]
+    shared_skill_addresses: BTreeSet<usize>,
+    #[serde(skip)]
     key_set_addresses: BTreeSet<usize>,
 }
 
@@ -355,6 +368,15 @@ impl TaskRetentionCounts {
                 self.compressed_results += usize::from(result.compressed);
                 self.payload_bytes += result.bytes.len();
                 self.payload_capacity_bytes += result.bytes.capacity();
+                if let Some(rows) = &result.shared_skills {
+                    if self
+                        .shared_skill_addresses
+                        .insert(Arc::as_ptr(rows) as usize)
+                    {
+                        self.payload_bytes += rows.len();
+                        self.payload_capacity_bytes += rows.capacity();
+                    }
+                }
             }
         }
     }
@@ -451,6 +473,7 @@ struct Scheduler {
 }
 
 pub(crate) struct TaskSystem {
+    check_columns: check_columns::CheckColumns,
     manager: Arc<Mutex<Manager>>,
     jobs: Mutex<BTreeMap<String, Job>>,
     scheduler: Mutex<Scheduler>,
@@ -513,6 +536,7 @@ impl TaskSystem {
             jobs: Mutex::new(jobs),
             scheduler: Mutex::new(Scheduler::default()),
             wake: Condvar::new(),
+            check_columns: Default::default(),
             events: Mutex::new(None),
             closing: AtomicBool::new(false),
             #[cfg(windows)]
@@ -1398,7 +1422,17 @@ impl TaskSystem {
         // Encode outside the registry lock so status reads never wait for it.
         let stored = outcome
             .as_ref()
-            .map(|value| Arc::new(TaskResult::new(value)))
+            .map(|value| {
+                let columns = if request["action"] == "check_now"
+                    && request["automatic"] != true
+                    && !cancelled
+                {
+                    self.check_columns.encode(value)
+                } else {
+                    None
+                };
+                Arc::new(columns.unwrap_or_else(|| TaskResult::new(value)))
+            })
             .map_err(Clone::clone);
         // File metadata can live on a slow selected volume; never hold the task
         // registry lock while checking it.
@@ -4144,6 +4178,7 @@ mod tests {
             .unwrap()
             .task
             .result = Some(Arc::new(TaskResult {
+            shared_skills: None,
             bytes: vec![1, 2, 3],
             compressed: true,
             check_changed: false,
@@ -4203,6 +4238,137 @@ mod tests {
             &json!({"stateRevision":1,"readGeneration":null})
         )
         .is_none());
+    }
+
+    fn catalog_for_check_columns() -> Value {
+        let description = "原有说明".repeat(20);
+        let skills: Vec<_> = (0..514)
+            .map(|i| {
+                json!({"id":i, "content":description,
+            "lastLocalCheckedAt":null, "lastChecked":i })
+            })
+            .collect();
+        json!({"checkSummary":{"changed":true}, "skills":skills,"other":{"extra":[false,null]}})
+    }
+
+    #[test]
+    fn check_columns_roundtrip_unusual_fields_and_catalog_changes() {
+        let cache = check_columns::CheckColumns::default();
+        let mut v = catalog_for_check_columns();
+        let original = cache.encode(&v).unwrap();
+        let fixed = original.shared_skills.as_ref().unwrap();
+        let weak = Arc::downgrade(fixed);
+        let expected = v.clone();
+        let mut small = expected.clone();
+        small["skills"].as_array_mut().unwrap().truncate(20);
+        assert!(cache.encode(&small).is_none());
+        assert_eq!(TaskResult::new(&small).read().unwrap(), small);
+        assert!(check_columns::read(&[1, 2], &original.bytes).is_err());
+        assert!(check_columns::read(fixed, &[1, 2]).is_err());
+        v["skills"][0]["lastChecked"] = json!({"arbitrary":["",false,null]});
+        v["skills"][1]["lastLocalCheckedAt"] = json!([]);
+        v["other"] = Value::Null;
+        let updated = cache.encode(&v).unwrap();
+        assert!(Arc::ptr_eq(fixed, updated.shared_skills.as_ref().unwrap()));
+        assert_eq!(updated.read().unwrap(), v);
+        for change in 0..4 {
+            let rows = v["skills"].as_array_mut().unwrap();
+            match change {
+                0 => rows.swap(0, 1),
+                1 => {
+                    rows[0]["newField"] = json!(true);
+                }
+                2 => {
+                    rows.push(rows[0].clone());
+                }
+                _ => {
+                    rows.remove(1);
+                }
+            };
+            let different = cache.encode(&v).unwrap();
+            assert!(!Arc::ptr_eq(
+                fixed,
+                different.shared_skills.as_ref().unwrap()
+            ));
+            assert_eq!(different.read().unwrap(), v);
+        }
+        v["skills"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("lastChecked");
+        for n in 0..4 {
+            match n {
+                1 => v["skills"][0] = Value::Null,
+                2 => v["skills"] = json!([]),
+                3 => {
+                    v.as_object_mut().unwrap().remove("skills");
+                }
+                _ => {}
+            };
+            assert!(cache.encode(&v).is_none());
+            assert_eq!(TaskResult::new(&v).read().unwrap(), v);
+        }
+        assert_eq!(original.read().unwrap(), expected);
+        drop(original);
+        assert!(weak.upgrade().is_some());
+        drop(updated);
+        assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn shared_check_rows_are_counted_once_and_waiter_survives_history_pruning() {
+        let (_dir, service) = fixture();
+        let cache = &service.check_columns;
+        let v = catalog_for_check_columns();
+        let outputs = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..4)
+                .map(|_| scope.spawn(|| Arc::new(cache.encode(&v).unwrap())))
+                .collect();
+            workers
+                .into_iter()
+                .map(|w| w.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        let fixed = outputs[0].shared_skills.as_ref().unwrap();
+        let weak = Arc::downgrade(fixed);
+        assert!(outputs
+            .iter()
+            .all(|r| Arc::ptr_eq(fixed, r.shared_skills.as_ref().unwrap())));
+        let capacity = fixed.capacity() + outputs.iter().map(|v| v.bytes.capacity()).sum::<usize>();
+        {
+            let mut jobs = service.jobs.lock().unwrap();
+            for (i, r) in outputs.iter().enumerate() {
+                let id = format!("retained-{i}");
+                jobs.insert(
+                    id.clone(),
+                    retention_job(&id, "check_now", Arc::clone(r), vec![]),
+                );
+            }
+        }
+        drop(outputs);
+        let counts = service.retention_stats().unwrap();
+        assert_eq!(counts["payloadCapacityBytes"], capacity);
+        assert_eq!(
+            counts["byAction"]["check_now"]["payloadCapacityBytes"],
+            capacity
+        );
+        let waiter = service.wait_result("retained-0").unwrap();
+        // Rotate history past the four older results as in the normal finish path.
+        {
+            let mut jobs = service.jobs.lock().unwrap();
+            let small = Arc::new(TaskResult::new(&Value::Null));
+            for i in 0..HISTORY_LIMIT {
+                let id = format!("new-{i:03}");
+                let mut job = retention_job(&id, "refresh", Arc::clone(&small), vec![]);
+                job.task.finished_at = Some("2026-12-02T12:00:00Z".into());
+                jobs.insert(id, job);
+            }
+        }
+        service.prune();
+        assert!(service.get("retained-0", false).is_err());
+        assert_eq!(waiter.read().unwrap(), v);
+        drop(waiter);
+        assert!(weak.upgrade().is_none());
     }
 
     fn retention_job(
@@ -4300,6 +4466,7 @@ mod tests {
         bytes.extend_from_slice(&[1, 2, 3]);
         // Deliberately invalid compressed data proves observation never decodes it.
         let result = Arc::new(TaskResult {
+            shared_skills: None,
             bytes,
             compressed: true,
             check_changed: false,

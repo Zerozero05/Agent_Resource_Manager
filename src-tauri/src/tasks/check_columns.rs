@@ -1,0 +1,103 @@
+//! In large manual checks only the per-Skill timestamps normally change.
+//! Each result owns its encoded blocks. The weak reference permits reuse
+//! without extending the catalog's lifetime beyond the last reader.
+use super::{TaskResult, LARGE_TASK_RESULT_BYTES};
+use serde::ser::{SerializeMap, Serializer};
+use serde::Serialize;
+use serde_json::{Map, Value};
+use std::sync::{Arc, Mutex, Weak};
+
+const TIMES: [&str; 2] = ["lastChecked", "lastLocalCheckedAt"];
+
+#[derive(Default)]
+pub(super) struct CheckColumns(Mutex<Weak<Vec<u8>>>);
+
+struct Without<'a>(&'a Map<String, Value>, &'a [&'a str]);
+
+impl Serialize for Without<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        for (key, value) in self.0 {
+            if !self.1.contains(&key.as_str()) {
+                map.serialize_entry(key, value)?;
+            }
+        }
+        map.end()
+    }
+}
+
+struct SkillRows<'a>(&'a [Value]);
+
+impl Serialize for SkillRows<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(
+            self.0
+                .iter()
+                .map(|row| Without(row.as_object().expect("validated Skill row"), &TIMES)),
+        )
+    }
+}
+
+impl CheckColumns {
+    pub(super) fn encode(&self, value: &Value) -> Option<TaskResult> {
+        let root = value.as_object()?;
+        let rows = root.get("skills")?.as_array()?;
+        // Smaller catalogs keep their usual single payload and read path.
+        if rows.len() < 512 || !value["checkSummary"].is_object() {
+            return None;
+        }
+        let clocks: Vec<_> = rows
+            .iter()
+            .map(|row| Some([row.get(TIMES[0])?, row.get(TIMES[1])?]))
+            .collect::<Option<_>>()?;
+        let mut fixed = Vec::new();
+        let fixed_raw = TaskResult::write_check(&SkillRows(rows), &mut fixed).ok()?;
+        if fixed_raw < LARGE_TASK_RESULT_BYTES as u64 {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        TaskResult::write_check(&(Without(root, &["skills"]), clocks), &mut bytes).ok()?;
+        // Compare even against the unchanged rows alone. Highly entropic or
+        // unusually large time fields can still use the regular encoder.
+        if (bytes.len() + fixed.len()) as u64 >= fixed_raw {
+            return None;
+        }
+        bytes.shrink_to_fit();
+        fixed.shrink_to_fit();
+        let mut last = self.0.lock().ok()?;
+        let shared = match last.upgrade() {
+            Some(previous) if *previous == fixed => previous,
+            _ => {
+                let next = Arc::new(fixed);
+                *last = Arc::downgrade(&next);
+                next
+            }
+        };
+        Some(TaskResult {
+            bytes,
+            compressed: true,
+            check_changed: value["checkSummary"]["changed"] == true,
+            shared_skills: Some(shared),
+        })
+    }
+}
+
+pub(super) fn read(fixed: &[u8], variable: &[u8]) -> Result<Value, String> {
+    let mut rows: Vec<Value> = TaskResult::decode(fixed)?;
+    let (mut root, clocks): (Value, Vec<[Value; 2]>) = TaskResult::decode(variable)?;
+    if rows.len() != clocks.len() {
+        return Err("无法读取任务结果：Skill 数量与检查时间不匹配".into());
+    }
+    for (row, times) in rows.iter_mut().zip(clocks) {
+        let fields = row
+            .as_object_mut()
+            .ok_or("无法读取任务结果：Skill 格式无效")?;
+        for (key, time) in TIMES.into_iter().zip(times) {
+            fields.insert(key.into(), time);
+        }
+    }
+    root.as_object_mut()
+        .ok_or("无法读取任务结果：检查记录格式无效")?
+        .insert("skills".into(), Value::Array(rows));
+    Ok(root)
+}
