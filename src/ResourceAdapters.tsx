@@ -39,7 +39,21 @@ export function ResourceAdapters({ rootPath, resource, action, onChanged, visibl
   useLayoutEffect(() => { epoch.current++; consumed.current = false; setPlan(null); setError(''); setNotice(''); }, [rootPath, adapter, nodePath, visible, readOnly, resource?.id, fixedNode]);
   useLayoutEffect(() => { epoch.current++; consumed.current = false; setPlan(null); setError(''); }, [resource?.revision]);
   function active(generation: number) { const value = current.current; return mounted.current && generation === epoch.current && value.visible && !value.readOnly && value.expanded && (!value.refresh || !!value.fixedNode); }
-  function collapse() { epoch.current++; setExpanded(false); setPlan(null); setError(''); setNotice(''); disclosure.current?.focus({ preventScroll: true }); }
+  function collapse() {
+    epoch.current++;
+    current.current.expanded = false;
+    setExpanded(false);
+    setPlan(null);
+    setError('');
+    setNotice('');
+    disclosure.current?.focus({ preventScroll: true });
+  }
+  function toggleDisclosure() {
+    if (current.current.expanded) { collapse(); return; }
+    current.current.expanded = true;
+    setExpanded(true);
+    if (refresh) void preview();
+  }
   async function preview() {
     const value = current.current;
     if (lock.current || !value.visible || value.readOnly || !value.expanded || !value.rootPath.trim() || value.refresh && !value.fixedNode) return;
@@ -94,17 +108,18 @@ export function ResourceAdapters({ rootPath, resource, action, onChanged, visibl
   }
   if (!visible || readOnly || refresh && !fixedNode) return null;
   return <section className="resource-repair resource-adapters" aria-label={refresh ? '重新核对入口' : '接管现有工具'}>
-    <button ref={disclosure} className="button" type="button" aria-expanded={expanded} onClick={() => expanded ? collapse() : setExpanded(true)}>{refresh ? '重新核对入口' : '接管现有工具'}</button>
+    <button ref={disclosure} className="button" type="button" aria-expanded={expanded} onClick={toggleDisclosure}>{refresh ? '重新核对入口' : '接管现有工具'}</button>
     {expanded && <div className="resource-github">
-      {refresh ? <><p className="muted">运行环境更新后，核对并保留原有动作</p><dl><dt>工具</dt><dd>Playwright MCP</dd><dt>目录</dt><dd className="resource-path">{rootPath}</dd><dt>Node 入口</dt><dd className="resource-path">{fixedNode}</dd></dl></> : <div className="resource-github-fields">
+      {!refresh && <div className="resource-github-fields">
         <label>工具类型<select aria-label="接管工具类型" disabled={busy} value={adapter} onChange={event => setAdapter(event.target.value as Adapter)}>{Object.entries(names).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
         <div><span className="muted">现有目录</span><p className="resource-path">{rootPath || '请先选择上方的工具目录'}</p></div>
         {adapter === 'edgeControl' && <label className="resource-full">现有 Node 入口<div className="resource-folder-input"><input disabled={busy} value={nodePath} onChange={event => setNodePath(event.target.value)} placeholder="留空读取已有安装记录" /><button className="button" type="button" disabled={busy} onClick={() => void chooseNode()}>选择</button></div></label>}
       </div>}
-      <div className="resource-detail-actions"><button className="button" type="button" disabled={busy || !rootPath.trim()} onClick={() => void preview()}>{busy ? '正在核对…' : refresh ? '预览入口变化' : '预览接管'}</button></div>
+      {refresh && busy && !plan && <p className="muted" role="status">正在核对入口…</p>}
+      {(!refresh || (!busy && !plan && !notice)) && <div className="resource-detail-actions"><button className="button" type="button" disabled={busy || !rootPath.trim()} onClick={() => void preview()}>{busy ? '正在核对…' : refresh ? '重新预览入口' : '预览接管'}</button></div>}
       {error && <p className="resource-error" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
       {plan && <section className="resource-repair-result" aria-label={refresh ? '入口变化预览' : '本次接管范围'}>
-        {refresh && plan.runtimeChange ? <><h3>Node 入口变化</h3><dl><dt>入口</dt><dd className="resource-path">{plan.runtimeChange.path}</dd><dt>已登记摘要</dt><dd className="resource-path">{plan.runtimeChange.previousSha256}</dd><dt>当前摘要</dt><dd className="resource-path">{plan.runtimeChange.currentSha256}</dd><dt>固定动作</dt><dd>{resource?.actions.length} 项 → {plan.actions.length} 项</dd></dl></> : <><h3>{plan.name} · {plan.detectedVersion}</h3><dl><dt>目录</dt><dd className="resource-path">{plan.rootPath}</dd><dt>版本依据</dt><dd>{plan.versionEvidence}</dd><dt>许可证</dt><dd>{plan.license}</dd><dt>声明来源</dt><dd>{plan.repository || '未知'}</dd></dl></>}
+        {refresh && plan.runtimeChange ? <><h3>Node 入口变化</h3><dl><dt>工具目录</dt><dd className="resource-path">{plan.rootPath}</dd><dt>入口</dt><dd className="resource-path">{plan.runtimeChange.path}</dd><dt>已登记摘要</dt><dd className="resource-path">{plan.runtimeChange.previousSha256}</dd><dt>当前摘要</dt><dd className="resource-path">{plan.runtimeChange.currentSha256}</dd><dt>固定动作</dt><dd>{resource?.actions.length} 项 → {plan.actions.length} 项</dd></dl></> : <><h3>{plan.name} · {plan.detectedVersion}</h3><dl><dt>目录</dt><dd className="resource-path">{plan.rootPath}</dd><dt>版本依据</dt><dd>{plan.versionEvidence}</dd><dt>许可证</dt><dd>{plan.license}</dd><dt>声明来源</dt><dd>{plan.repository || '未知'}</dd></dl></>}
         <details open={!refresh}><summary>固定检查动作（{plan.actions.length}）</summary>{plan.actions.length ? <ul>{plan.actions.map(item => <li key={item.id}><strong>{item.label}</strong><details><summary>入口与参数</summary><p className="resource-path">{item.executable}</p><ul>{item.args.map((arg, index) => <li className="resource-path" key={index}>{arg.type === 'literal' ? arg.value : '参数：' + (item.parameters?.find(parameter => parameter.name === arg.name)?.label || arg.name)}</li>)}</ul></details></li>)}</ul> : <p>只登记信息，保留原生启动入口。</p>}</details>
         {!refresh && <details><summary>原位保留</summary><ul>{plan.preserved.map(item => <li key={item}>{item}</li>)}</ul></details>}
         <ul>{plan.warnings.map(item => <li key={item}>{item}</li>)}</ul>

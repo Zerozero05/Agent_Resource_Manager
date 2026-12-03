@@ -126,21 +126,40 @@ function refreshReceipt(resource = existingEdge()) {
   return { ...receipt(), operation: 'refreshNode', ownership: resource.ownership, resource: { ...resource, revision: resource.revision + 1 } };
 }
 
-test('existing fixed Edge actions expose an explicit read-only Node refresh and preserve ownership', async () => {
+test('opening Node refresh previews the four existing actions and saves only on confirmation', async () => {
   const resource = existingEdge(7, 'managed');
   const f = fixture(command => command === 'preview_resource_adapter' ? Promise.resolve(refreshPlan(resource)) : Promise.resolve(refreshReceipt(resource)));
   const view = await mount(f, { resource, rootPath: resource.rootPath });
-  assert.equal(f.calls.length, 0); await click(button('重新核对入口')); assert.equal(f.calls.length, 0);
-  assert(host.querySelector('dd')?.textContent === 'Playwright MCP');
+  assert.equal(f.calls.length, 0); await click(button('重新核对入口'));
   assert.equal(host.querySelectorAll('input, select').length, 0); assert(host.textContent?.includes(resource.rootPath)); assert(host.textContent?.includes(resource.actions[0].executable));
-  await click(button('预览入口变化'));
   assert.deepEqual(f.calls, [{ command: 'preview_resource_adapter', args: { operation: 'refreshNode', resourceId: resource.id, expectedRevision: 7 } }]);
+  assert(!button('重新预览入口'));
   assert(host.textContent?.includes('a'.repeat(64))); assert(host.textContent?.includes('b'.repeat(64))); assert(host.textContent?.includes('4 项 → 4 项'));
   await click(button('保存入口核对'));
   assert.deepEqual(f.calls.at(-1), { command: 'apply_resource_adapter', args: { previewId: 'preview-fixed' } });
   assert.equal(f.changes.length, 1); assert.equal(f.changes[0].id, resource.id); assert.equal(f.changes[0].ownership, 'managed'); assert(!button('保存入口核对'));
   await act(async () => view.render(createElement(ResourceAdapters, { rootPath: resource.rootPath, resource: f.changes[0], ...f })));
   assert(host.textContent?.includes('入口核对已保存')); assert(!button('保存入口核对'));
+});
+
+test('an in-flight Node preview shows progress and a failed read can be retried', async () => {
+  const resource = existingEdge(), pending = deferred<unknown>();
+  let reads = 0;
+  const f = fixture(command => {
+    assert.equal(command, 'preview_resource_adapter');
+    return ++reads === 1 ? pending.promise : Promise.resolve(refreshPlan(resource));
+  });
+  await mount(f, { resource, rootPath: resource.rootPath });
+  await click(button('重新核对入口'));
+  assert.equal(host.querySelector('[role="status"]')?.textContent, '正在核对入口…');
+  assert(!button('保存入口核对'));
+  await act(async () => pending.reject(new Error('暂时无法核对')));
+  assert(host.querySelector('[role="alert"]')?.textContent?.includes('暂时无法核对'));
+  await click(button('重新预览入口'));
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.changes.length, 0);
+  assert(button('保存入口核对'));
+  assert(!host.querySelector('[role="alert"]'));
 });
 
 test('generic, mixed or absent bindings do not expose a Node refresh entry', async () => {
@@ -158,13 +177,13 @@ for (const altered of [
   { runtimeChange: { path: 'D:/synthetic/node/node.exe', previousSha256: 'unknown', currentSha256: 'b'.repeat(64) } },
 ]) test(`mismatched refresh authority ${Object.keys(altered)[0]} cannot be saved`, async () => {
   const resource = existingEdge(), f = fixture(command => command === 'preview_resource_adapter' ? Promise.resolve({ ...refreshPlan(resource), ...altered }) : undefined);
-  await mount(f, { resource, rootPath: resource.rootPath }); await click(button('重新核对入口')); await click(button('预览入口变化'));
+  await mount(f, { resource, rootPath: resource.rootPath }); await click(button('重新核对入口'));
   assert(host.querySelector('[role="alert"]')); assert(!button('保存入口核对')); assert.equal(f.calls.length, 1); assert.equal(f.changes.length, 0);
 });
 
 test('changed resource revision invalidates late refresh authority and keeps the disclosure stationary', async () => {
   const resource = existingEdge(), pending = deferred<unknown>(), f = fixture(() => pending.promise), view = await mount(f, { resource, rootPath: resource.rootPath });
-  await click(button('重新核对入口')); const disclosure = button('重新核对入口'); await click(button('预览入口变化'));
+  await click(button('重新核对入口')); const disclosure = button('重新核对入口');
   await act(async () => view.render(createElement(ResourceAdapters, { rootPath: resource.rootPath, resource: { ...resource, revision: 8 }, ...f })));
   await act(async () => pending.resolve(refreshPlan(resource))); assert(!button('保存入口核对')); assert.equal(f.changes.length, 0);
   assert.equal(button('重新核对入口'), disclosure); await click(disclosure); assert.equal(document.activeElement, disclosure); assert.equal(disclosure.getAttribute('aria-expanded'), 'false');
@@ -173,7 +192,7 @@ test('changed resource revision invalidates late refresh authority and keeps the
 test('read-only or hidden refresh views discard a late saved receipt', async () => {
   const resource = existingEdge(), pending = deferred<unknown>();
   const f = fixture(command => command === 'preview_resource_adapter' ? Promise.resolve(refreshPlan(resource)) : pending.promise), view = await mount(f, { resource, rootPath: resource.rootPath });
-  await click(button('重新核对入口')); await click(button('预览入口变化')); await click(button('保存入口核对'));
+  await click(button('重新核对入口')); await click(button('保存入口核对'));
   await act(async () => view.render(createElement(ResourceAdapters, { rootPath: resource.rootPath, resource, ...f, visible: false, readOnly: true })));
   await act(async () => pending.resolve(refreshReceipt(resource))); assert.equal(host.childElementCount, 0); assert.equal(f.changes.length, 0);
 });
