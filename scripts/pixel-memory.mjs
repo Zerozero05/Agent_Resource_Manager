@@ -1,0 +1,347 @@
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cpus } from 'node:os';
+import { dirname, join } from 'node:path';
+import { promisify, isDeepStrictEqual } from 'node:util';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createPerformanceFixture } from './performance-fixture.mjs';
+import { PERFORMANCE_POLICY as policy, freezeConvergenceBounds, stabilityVerdict } from './performance-policy.mjs';
+import { idleObservation } from './diagnose-native-idle-memory.mjs';
+import { VisualSession, visualObserverSource, protectedData, runtimeFiles, observe, environment, cycleActions, requiredStates } from './qa-visual-core.mjs';
+import { NativeUiaSession } from './native-uia-client.mjs';
+
+assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
+assert.equal(process.env.RUNNER_OS, 'Windows');
+assert.equal(process.env.GITHUB_REPOSITORY, 'Zerozero05/Agent_Resource_Manager');
+const root = 'D:/03_github_projects/Agent_Management/Agent_Resource_Manager/validation/manager-data';
+const packageDir = join(process.env.RUNNER_TEMP, 'arm-native-performance');
+const executable = join(packageDir, 'agent-resource-manager.exe');
+const source = '74d07185ddffd75e35706038bef8ed9fa42b22be';
+const executableDigest = '8bc6d10196dd1beee78aa758f860d29f50fb1a159e763a11531cb3589b65f9a1';
+const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+const json = value => JSON.stringify(value, null, 2);
+assert.equal(hash(await readFile(executable)), executableDigest);
+const buildInfo = JSON.parse(await readFile(join(packageDir, 'BUILD_INFO.native-validation.json')));
+assert.equal(buildInfo.sourceCommit, source);
+assert.equal(buildInfo.buildMode, 'release');
+const { frame } = JSON.parse(await readFile('scripts/qa-input/manifest.json'));
+const evidence = join(root, 'native-visual-pixel-memory');
+await mkdir(evidence);
+const exec = promisify(execFile);
+const names = { search: '搜索 Skill', list: '可横向滚动的 Skill 列表', detail: 'Perf Skill 0000', tabs: '工作区标签',
+  paragraph: '仅用于隔离的本地性能验收，不调用外部程序，不连接远端。' };
+const cropBounds = {
+  fullCount: [310,509,110,26], oneCount: [310,509,74,26], tableHeader: [325,566,82,25],
+  bodyOverHeader: [310,561,90,26],
+};
+const title = index => 'Perf Skill '+String(index).padStart(4,'0');
+const searchText = index => 'perf-skill-'+String(index).padStart(4,'0');
+const engineFiles = [
+  'pixel-memory.mjs','qa-visual-core.mjs','native-content-input.ps1','qa-owned-quit.ps1',
+  'native-uia-client.mjs','verify-native-uia.ps1','performance-fixture.mjs','performance-policy.mjs','diagnose-native-idle-memory.mjs',
+];
+const digestList = async () => Object.fromEntries(await Promise.all(engineFiles.map(async x => [x, hash(await readFile('scripts/'+x))])));
+const report = { source, executableDigest, workflowRun: process.env.GITHUB_RUN_ID, machine: { cpu: cpus()[0]?.model, cores: cpus().length,
+    image: process.env.ImageOS, imageVersion: process.env.ImageVersion },
+  purpose: 'Compare the real Windows operation and memory sequence with the UI Automation client closed during sampling.',
+  policy, scriptDigests: await digestList(), references: {}, warmup: [], checks: [], cycles: [], calibration: [], samples: [] };
+const save = () => writeFile(join(evidence, 'report.json'), json(report));
+const wait = async (read, message, timeout = 12000) => {
+  const limit = performance.now()+timeout;
+  do {
+    const found = await read();
+    if (found) return found;
+    await sleep(70);
+  } while (performance.now()<limit);
+  throw new Error(message);
+};
+
+async function fixture(label) {
+  const dir = join(evidence, label);
+  await mkdir(dir);
+  await mkdir(join(dir,'temp'));
+  const dataset = await createPerformanceFixture(dir,'fixture',100);
+  const observer = join(dir,'observer.ps1');
+  await writeFile(observer, visualObserverSource(), {flag:'wx'});
+  return {descriptor:{root:evidence,dataset,observer}, env:environment(dir), before:protectedData(dataset), files:await runtimeFiles(dataset)};
+}
+
+function rectangle(text) {
+  const [x,y,w,h] = text.split(',').map(Number);
+  assert.ok([x,y,w,h].every(Number.isFinite));
+  const [left,top,width,height] = frame.captureBounds;
+  const l = Math.max(left,Math.ceil(x-frame.left)), t = Math.max(top,Math.ceil(y-frame.top));
+  const r = Math.min(left+width,Math.floor(x+w-frame.left)), b = Math.min(top+height,Math.floor(y+h-frame.top));
+  assert.ok(r-l>=5 && b-t>=5, 'Reference element is clipped out of the window.');
+  return [l,t,r-l,b-t];
+}
+
+function clipText(box, maxWidth) {
+  const [x,y,w,h] = box;
+  return [x,y,Math.min(w,maxWidth),h];
+}
+
+function scopedRows(value) { return value == null ? [] : Array.isArray(value) ? value : [value]; }
+
+async function buildReferences(seed) {
+  const {descriptor,env} = seed;
+  let app, visual;
+  const refs = { controls:{}, states:{}, frame };
+  try {
+    app = await NativeUiaSession.launch({executable,dataDir:descriptor.dataset.dataDir,reportPath:join(evidence,'reference-driver.json'),sha256:executableDigest,accessibilityInput:true});
+    visual = await VisualSession.attach(app.identity,descriptor,env,frame);
+    await visual.call('prepareForeground');
+    await visual.call('park');
+    assert.deepEqual(visual.identity.captureBounds,frame.captureBounds);
+    async function named(name, type, scope, selected) {
+      return wait(async () => {
+        const options = {name,...(scope ? {scope} : {})};
+        const rows = scopedRows(await app.call('state',options))
+          .filter(row => row.name===name && (!type || row.type===type) && !row.offscreen && (selected===undefined || row.selected===selected));
+        assert.ok(rows.length<=1, 'Unexpected duplicate visible element '+name);
+        return rows[0];
+      }, 'Expected one visible '+name);
+    }
+    async function control(key,name,type='ControlType.Button',scope) {
+      const box = rectangle((await named(name,type,scope)).bounds);
+      const [x,y,w,h] = box;
+      refs.controls[key] = {x:x+Math.floor(w/2),y:y+Math.floor(h/2)};
+      return box;
+    }
+    async function capture(label, regions) {
+      await sleep(210);
+      const tiles = [];
+      for (const [role,box] of Object.entries(regions)) {
+        const file = join(evidence,label+'--'+role+'.png');
+        const capture = await visual.call('save',{path:file,box});
+        const sha256 = hash(await readFile(file));
+        const check = await visual.call('match',{path:file,box,sha256});
+        assert.ok(check.matched && check.differingBytes===0,label+' has unstable reference pixels for '+role);
+        tiles.push({role,box,path:file,sha256,pixelSha256:capture.pixelSha256});
+      }
+      refs.states[label] = tiles;
+      report.references[label] = tiles;
+      await save();
+    }
+    async function shown(index) {
+      const expected = index===null ? {value:'',count:20} : {value:searchText(index),count:1};
+      return wait(async () => {
+        const state=await app.call('searchObservation');
+        if(state?.elementUnavailable)report.referenceStaleReads=(report.referenceStaleReads||0)+1;
+        return state?.value===expected.value && state.count===expected.count && (index===null || state.targetFound);
+      }, 'Verified library lookup did not settle: '+JSON.stringify(expected));
+    }
+    async function firstRow(index) {
+      return clipText(rectangle((await named(title(index),'ControlType.Button',names.list)).bounds),160);
+    }
+    const physical = key => visual.call('click',refs.controls[key]);
+    await control('search',names.search,'ControlType.Edit');
+    await control('filterOn','GitHub','ControlType.Button','来源筛选');
+    await control('check','检查本地与 GitHub 变化');
+    await shown(null);
+    await capture('all',{count:cropBounds.fullCount,header:cropBounds.tableHeader});
+    for (let index=0; index<66; index++) {
+      await physical('search'); await visual.call('text',{value:searchText(index)});
+      await shown(index);
+      if (index===0) {
+        await control('clear','清空搜索');
+        await control('openDocument',names.detail,'ControlType.Button',names.list);
+      }
+      await capture('search-'+String(index).padStart(4,'0'),{count:cropBounds.oneCount,title:await firstRow(index)});
+      await physical('clear'); await shown(null);
+    }
+    await app.call('filter',{github:true});
+    const empty = await app.call('searchObservation');
+    assert.equal(empty.count,0);
+    await control('filterOff','全部','ControlType.Button','来源筛选');
+    const activeFilter=rectangle((await named('GitHub','ControlType.Button','来源筛选')).bounds);
+    await capture('github',{emptySurface:cropBounds.bodyOverHeader,filter:activeFilter});
+    await app.call('filter',{github:false});
+    await shown(null);
+    await physical('search'); await visual.call('text',{value:searchText(0)}); await shown(0);
+    await app.call('openDocument',{index:0});
+    const workspaces = scopedRows(await app.call('names'))
+      .filter(v=>v.type==='ControlType.TabItem' && (v.name==='工作台' || v.name.startsWith('工作台 ')));
+    assert.equal(workspaces.length,1);
+    await control('home',workspaces[0].name,'ControlType.TabItem',names.tabs);
+    const detail = await control('document',names.detail,'ControlType.TabItem',names.tabs);
+    await control('close','关闭 '+names.detail);
+    async function documentRegions() {
+      await named(names.detail,'ControlType.TabItem',names.tabs,true);
+      await named('说明','ControlType.TabItem','Skill 详情',true);
+      return {text:clipText(rectangle((await named(names.paragraph,'ControlType.Text')).bounds),440),tab:detail};
+    }
+    await capture('document',await documentRegions());
+    await app.call('tab',{home:true}); await shown(0);
+    await capture('homeDocument',{count:cropBounds.oneCount,title:await firstRow(0),tab:detail});
+    await app.call('tab',{home:false});
+    await capture('documentTab',await documentRegions());
+    await app.call('closeDocument',{index:0}); await shown(0);
+    assert.equal(scopedRows(await app.call('state',{name:'关闭 '+names.detail})).length,0);
+    await capture('closed',{count:cropBounds.oneCount,title:await firstRow(0),tabSlot:detail});
+    assert.deepEqual(Object.keys(refs.states).sort(),[...requiredStates].sort());
+    await visual.finish(); visual=null;
+    const exit = await app.quit(); app=null;
+    assert.ok(exit.driverReport.closedNormally && exit.code===0,'Reference application did not close.');
+    assert.ok(isDeepStrictEqual(seed.before,protectedData(descriptor.dataset)));
+    assert.deepEqual(await runtimeFiles(descriptor.dataset),seed.files);
+    const sealed = json(refs);
+    await writeFile(join(evidence,'references.json'),sealed,{flag:'wx'});
+    report.referencesSha256=hash(sealed); report.referenceClosedNormally=true;
+    await save();
+    return refs;
+  } finally {
+    if (visual) await visual.finish().catch(error=>{report.referenceDriverCleanupError=error.message;});
+    if (app) await app.quit().catch(error=>{report.referenceQuitError=error.message;});
+  }
+}
+
+async function run(seed, refs) {
+  const {descriptor,env}=seed;
+  let child, closed, identity, visual, exit;
+  try {
+    child=spawn(executable,['--data-dir',descriptor.dataset.dataDir],{env,cwd:packageDir,stdio:'ignore'});
+    closed=new Promise(resolve=>child.once('exit',(code,signal)=>{ exit={code,signal};resolve(exit); }));
+    await once(child,'spawn');
+    identity=await wait(async () => {
+      try { return (await observe(descriptor,{pid:child.pid},env,'status')).identity; }
+      catch (error) { if (exit || error.observationType!=='TimeoutException') throw error; return null; }
+    },'Benchmark manager did not become ready.',45000);
+    visual=await VisualSession.attach(identity,descriptor,env,frame);
+    await visual.call('prepareForeground'); await visual.call('park');
+    identity=visual.identity;
+    assert.deepEqual(identity.captureBounds,frame.captureBounds);
+    report.identity=identity;
+    report.automationClientDuringMeasurement=false;
+    const click=key=>visual.call('click',refs.controls[key]);
+    async function settle(name) {
+      let confirmed=0;
+      return wait(async () => {
+        const matches=[];
+        for(const item of refs.states[name]) matches.push(await visual.call('match',item));
+        report.lastVisibleState={name,matches};
+        if(matches.every(v=>v.matched&&v.differingBytes===0)) confirmed++;
+        else confirmed=0;
+        return confirmed===2 ? matches : null;
+      },'Actual visible state changed: '+name);
+    }
+    async function cycle(index) {
+      const flows=[];
+      for (const [op,input] of cycleActions(index)) {
+        report.lastOperation={cycleIndex:index,op,input};
+        const start=performance.now();
+        let expected;
+        if (op==='search') {
+          await click('search');
+          await visual.call('text',{value:searchText(input)}); expected='search-'+String(input).padStart(4,'0');
+        } else if (op==='clear') {
+          await click('clear'); expected='all';
+        } else if (op==='filter') {
+          await click(input?'filterOn':'filterOff'); expected=input?'github':'all';
+        } else if (op==='document') {
+          await click('openDocument'); expected='document';
+        } else if (op==='tab') {
+          await click(input?'home':'document'); expected=input?'homeDocument':'documentTab';
+        } else {
+          assert.equal(op,'close'); await click('close'); expected='closed';
+        }
+        const matches=await settle(expected);
+        flows.push({op,input,expected,upperBoundMs:performance.now()-start,pixelDigests:matches.map(v=>v.pixelSha256)});
+      }
+      return {index,operations:flows};
+    }
+    const tasks=async ()=>(await observe(descriptor,identity,env,'tasks')).tasks;
+    async function check() {
+      const before=new Set((await tasks()).map(t=>t.id));
+      await click('check');
+      const found=await wait(async()=>{
+        const list=(await tasks()).filter(t=>!before.has(t.id)&&t.action==='check_now');
+        assert.ok(list.length<=1);
+        return list[0]||false;
+      },'Check click never received a real task.',20000);
+      report.checks.push({id:found.id,initial:found.status});
+      assert.equal(new Set(report.checks.map(s=>s.id)).size,report.checks.length);
+    }
+    async function sample(kind,elapsed) {
+      const empty=await wait(async () => {
+        const list=await tasks();
+        return list.some(t=>['running','queued'].includes(t.status)) ? null : list;
+      },'Active task prevented idle sampling.',60000);
+      for (const record of report.checks) {
+        const result=empty.find(task=>task.id===record.id);
+        assert.equal(result?.status,'succeeded','Check failed before the idle observation.');
+      }
+      const raw=await observe(descriptor,identity,env,'sample');
+      const after=await visual.call('identity');
+      assert.equal(raw.lastInputTick,after.lastInputTick); assert.equal(raw.inputTickBefore,after.lastInputTick);
+      const summary=idleObservation(raw,identity,cpus().length);
+      report[kind].push({...summary,elapsedMs:elapsed(),raw});
+      await save();
+    }
+    await settle('all');
+    for(let i=0;i<policy.warmupCycles;i++) report.warmup.push(await cycle(i));
+    await save();
+    await sleep(120000);
+    const begin=performance.now();
+    for(let i=0;i<policy.idleCalibrationSamples;i++) {
+      await sleep(Math.max(0,begin+i*policy.sampleIntervalMs-performance.now()));
+      await sample('calibration',()=>performance.now()-begin);
+      console.log(JSON.stringify({phase:'calibration',sample:i+1}));
+    }
+    report.bounds=freezeConvergenceBounds(report.calibration);
+    await writeFile(join(evidence,'bounds-before-measurement.json'),json(report.bounds),{flag:'wx'});
+    let start=performance.now();
+    for(let i=0;i<=policy.stabilityDurationMs/policy.sampleIntervalMs;i++) {
+      await sleep(Math.max(0,start+i*policy.sampleIntervalMs-performance.now()));
+      if(i%2===0) await check();
+      report.cycles.push(await cycle(i+policy.warmupCycles));
+      await sample('samples',()=>{
+        if(i===0){start=performance.now();return 0;}
+        return performance.now()-start;
+      });
+      console.log(JSON.stringify({phase:'stability',sample:i+1,privateBytes:report.samples.at(-1).privateBytes}));
+    }
+    assert.equal(report.cycles.length,61); assert.equal(report.checks.length,31);
+    report.verdict=stabilityVerdict(report.samples,report.bounds,report.warmup.length);
+  } catch(error) {
+    report.measurementError=String(error.stack||error);
+    if(visual) {
+      try { await visual.call('save',{path:join(evidence,'measurement-failure.png'),box:frame.captureBounds}); }
+      catch(failure){ report.screenshotError=failure.message; }
+    }
+    throw error;
+  } finally {
+    if(visual) await visual.finish().catch(error=>{report.inputDriverCleanupError=error.message;});
+    if(child&&!exit&&identity) {
+      const spec=Buffer.from(json({...identity,executable})).toString('base64');
+      const result=await exec('pwsh.exe',['-NoProfile','-NonInteractive','-File','scripts/qa-owned-quit.ps1',spec],{env,windowsHide:true,timeout:75000});
+      report.quit=JSON.parse(result.stdout);
+      await Promise.race([closed,sleep(8000)]);
+    }
+    report.normalExit=exit?.code===0 && report.quit?.closedNormally===true;
+    report.runtimeProtected=isDeepStrictEqual(seed.before,protectedData(descriptor.dataset)) && isDeepStrictEqual(seed.files,await runtimeFiles(descriptor.dataset));
+    await save();
+    if(child&&!exit) child.unref();
+  }
+}
+
+try {
+  await save();
+  const refs=await buildReferences(await fixture('reference'));
+  console.log(JSON.stringify({phase:'sealed-references',sha256:report.referencesSha256,states:Object.keys(refs.states).length}));
+  await run(await fixture('measurement'),refs);
+  assert.deepEqual(await digestList(),report.scriptDigests);
+  assert.ok(report.normalExit && report.runtimeProtected && !report.inputDriverCleanupError);
+  report.status=report.verdict.status;
+  if (report.status!=='passed') process.exitCode=1;
+} catch (error) {
+  report.status='incomplete';
+  report.error=String(error.stack||error);
+  process.exitCode=1;
+} finally {
+  await save();
+  console.log(JSON.stringify({status:report.status,refs:Object.keys(report.references).length,samples:report.samples.length,checks:report.checks.length,error:report.error}));
+}
