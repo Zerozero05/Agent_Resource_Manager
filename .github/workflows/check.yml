@@ -1,70 +1,99 @@
-name: Windows checks
+name: Verify search clear and keyboard focus in the pinned Windows build
 on:
   push:
-  pull_request:
-  workflow_dispatch:
+    branches: [codex/qa-native-search-focus-74d0718-20261203-r4]
 permissions:
   contents: read
-concurrency:
-  group: windows-checks-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: ${{ startsWith(github.head_ref || github.ref_name, 'fix/') }}
+  actions: read
+env:
+  CANDIDATE_RUN_ID: '46935359082'
+  CANDIDATE_JOB_ID: '143655414751'
+  CANDIDATE_SOURCE: '74d07185ddffd75e35706038bef8ed9fa42b22be'
+  CANDIDATE_ARTIFACT: 'Agent_Resource_Manager_v0.3.0-dev.1_windows_x64_candidate_74d07185ddffd75e35706038bef8ed9fa42b22be'
+  CANDIDATE_ARTIFACT_ID: '15637806100'
+  CANDIDATE_SHA256: '8bc6d10196dd1beee78aa758f860d29f50fb1a159e763a11531cb3589b65f9a1'
+  CANDIDATE_ARCHIVE_SHA256: '53170b994126a834c90256689c696fca9361907652605dc0e302331e5c2774f7'
+  CANDIDATE_BUILD_INFO_SHA256: 'd5f1db4177f0929f37e6ff4b6dff5235b8a971ba3e4999b6e0364838cc541dad'
 jobs:
-  check:
+  measure:
+    if: ${{ github.ref_type == 'branch' && github.ref_name == 'codex/qa-native-search-focus-74d0718-20261203-r4' && github.repository == 'Zerozero05/Agent_Resource_Manager' }}
     runs-on: windows-latest
+    timeout-minutes: 17
     defaults:
       run:
         shell: pwsh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - name: Candidate version configuration
-        run: ./scripts/package-candidate.ps1 -CheckConfiguration
-      - name: Release payload verification tests
-        run: ./tests/release-payload.test.ps1
-      - name: Release source verification tests
-        run: ./tests/release-source.test.ps1
-      - name: Install package manager
+      - name: Verify hosted runner and exact candidate provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          New-Item -ItemType Directory -Path check-logs | Out-Null
-          @('package-manager.log', 'dependencies.log', 'frontend-build.log', 'frontend-tests.log', 'rust-toolchain.log', 'rust-format.log', 'rust-tests.log', 'rust-clippy.log', 'windows-release-build.log') | ForEach-Object {
-            [IO.File]::WriteAllText((Join-Path check-logs $_), '', [Text.UTF8Encoding]::new($false))
+          $name = "Agent_Resource_Manager_v0.3.0-dev.1_windows_x64_candidate_$env:CANDIDATE_SOURCE"
+          if ($env:CANDIDATE_RUN_ID -cnotmatch '^[0-9]+$' -or $env:CANDIDATE_SOURCE -cnotmatch '^[0-9a-f]{40}$' -or
+              $env:CANDIDATE_JOB_ID -cnotmatch '^[1-9][0-9]*$' -or
+              $env:CANDIDATE_ARTIFACT -cne $name -or $env:CANDIDATE_ARTIFACT_ID -cnotmatch '^[0-9]+$' -or
+              $env:CANDIDATE_SHA256 -cnotmatch '^[0-9a-f]{64}$' -or $env:CANDIDATE_ARCHIVE_SHA256 -cnotmatch '^[0-9a-f]{64}$' -or
+              $env:CANDIDATE_BUILD_INFO_SHA256 -cnotmatch '^[0-9a-f]{64}$') {
+            throw 'Pin the independently verified commit, asset identity, and ZIP, EXE and BUILD_INFO SHA-256 before measurement.'
           }
-          npm install --global pnpm@11.25.0 2>&1 | Tee-Object -FilePath check-logs/package-manager.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Package manager installation failed' }
-      - name: Install locked dependencies
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows' -or
+              -not [Environment]::UserInteractive -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0 -or
+              -not (Test-Path -LiteralPath 'D:\' -PathType Container)) { throw 'Expected a fresh hosted Windows interactive D-drive session.' }
+          if (Get-Process -Name 'agent-resource-manager','skill-manager' -ErrorAction SilentlyContinue) { throw 'Expected no existing manager in the isolated runner.' }
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN_ID" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.head_sha -cne $env:CANDIDATE_SOURCE -or $run.run_attempt -ne 1 -or
+              $run.head_branch -cne 'codex/qa-search-clear-20261203' -or
+              $run.path -cne '.github/workflows/check.yml' -or $run.event -cne 'push' -or
+              $run.status -cne 'completed' -or $run.conclusion -cne 'success') { throw 'Wrong or unsuccessful candidate build identity.' }
+          $job = gh api "repos/$env:GITHUB_REPOSITORY/actions/jobs/$env:CANDIDATE_JOB_ID" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $job.id -ne $env:CANDIDATE_JOB_ID -or $job.run_id -ne $run.id -or
+              $job.status -cne 'completed' -or $job.conclusion -cne 'success') { throw 'The exact Windows build job did not succeed.' }
+          $artifacts = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN_ID/artifacts" | ConvertFrom-Json
+          $match = @($artifacts.artifacts | Where-Object { $_.name -ceq $env:CANDIDATE_ARTIFACT -and -not $_.expired })
+          if ($LASTEXITCODE -ne 0 -or $match.Count -ne 1 -or $match[0].id -ne $env:CANDIDATE_ARTIFACT_ID -or
+              $match[0].digest -cne "sha256:$env:CANDIDATE_ARCHIVE_SHA256") { throw 'The exact Windows candidate artifact is missing.' }
+          ./scripts/verify-native-uia.ps1 -CompileOnly
+          $candidate = Join-Path $env:RUNNER_TEMP 'arm-native-performance'
+          gh run download $env:CANDIDATE_RUN_ID --repo $env:GITHUB_REPOSITORY --name $env:CANDIDATE_ARTIFACT --dir $candidate
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Windows candidate download failed.' }
+          $exe = Join-Path $candidate 'agent-resource-manager.exe'
+          $source = Join-Path $candidate 'BUILD_INFO.json'
+          $originalBuildInfoSha256 = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($originalBuildInfoSha256 -cne $env:CANDIDATE_BUILD_INFO_SHA256) { throw 'Candidate original BUILD_INFO digest changed.' }
+          $info = Get-Content -LiteralPath $source -Raw | ConvertFrom-Json
+          $digest = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -cne $env:CANDIDATE_SHA256 -or $info.executableSha256 -cne $digest -or
+              $info.sourceCommit -cne $env:CANDIDATE_SOURCE -or $info.workflowRunId -ne $env:CANDIDATE_RUN_ID -or
+              $info.workflowRunAttempt -ne 1 -or $info.repository -cne $env:GITHUB_REPOSITORY -or
+              $info.version -cne '0.3.0-dev.1') { throw 'Build provenance does not bind to the pinned executable.' }
+          $info | Add-Member -NotePropertyName buildMode -NotePropertyValue 'release'
+          $info | Add-Member -NotePropertyName originalBuildInfoSha256 -NotePropertyValue $originalBuildInfoSha256
+          $info | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $candidate 'BUILD_INFO.native-validation.json') -Encoding utf8NoBOM
+          Write-Output "Verified $($info.sourceCommit) $digest in run $($info.workflowRunId), job $($job.id)"
+
+      - name: Validate the same-candidate reference and normal Windows workflow
         run: |
-          pnpm install --frozen-lockfile 2>&1 | Tee-Object -FilePath check-logs/dependencies.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
-      - name: Frontend build
-        run: |
-          pnpm build 2>&1 | Tee-Object -FilePath check-logs/frontend-build.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Frontend build failed' }
-      - name: Frontend tests
-        run: |
-          pnpm test:ui 2>&1 | Tee-Object -FilePath check-logs/frontend-tests.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Frontend tests failed' }
-      - name: Rust checks
-        working-directory: src-tauri
-        run: |
-          rustup update stable --no-self-update 2>&1 | Tee-Object -FilePath ../check-logs/rust-toolchain.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain preparation failed' }
-          cargo fmt --check 2>&1 | Tee-Object -FilePath ../check-logs/rust-format.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Rust formatting check failed' }
-          cargo test --locked 2>&1 | Tee-Object -FilePath ../check-logs/rust-tests.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Rust tests failed' }
-          cargo clippy --locked --all-targets -- -D warnings 2>&1 | Tee-Object -FilePath ../check-logs/rust-clippy.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Rust Clippy check failed' }
-          cargo build --locked --release --features custom-protocol 2>&1 | Tee-Object -FilePath ../check-logs/windows-release-build.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Windows release build failed' }
-      - name: Package Windows candidate
-        id: candidate
-        run: ./scripts/package-candidate.ps1
-      - name: Upload Windows candidate
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, Node 24
+          $base='D:/03_github_projects/Agent_Management/Agent_Resource_Manager/validation/manager-data'
+          if(Test-Path -LiteralPath $base){throw 'Expected an isolated synthetic root.'}
+          [void][IO.Directory]::CreateDirectory($base)
+          & pwsh -NoProfile -File scripts/native-content-input.ps1 -CompileOnly
+          if($LASTEXITCODE){throw 'Physical input driver failed to compile.'}
+          & node scripts/search.mjs
+          if($LASTEXITCODE){throw 'Search action or focus observation failed.'}
+      - name: Retain synthetic captures and receipts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: Agent_Resource_Manager_v${{ steps.candidate.outputs.version }}_windows_x64_candidate_${{ github.sha }}
-          path: outputs/ci-candidate/
+          name: Agent_Resource_Manager_native_search_74d0718_${{ github.run_id }}_1
+          path: |
+            D:/03_github_projects/Agent_Management/Agent_Resource_Manager/validation/manager-data/native-visual-search-*/receipt.json
+            D:/03_github_projects/Agent_Management/Agent_Resource_Manager/validation/manager-data/native-visual-search-*/*.png
+            D:/03_github_projects/Agent_Management/Agent_Resource_Manager/validation/manager-data/native-visual-search-*/reference-driver.json
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
+
