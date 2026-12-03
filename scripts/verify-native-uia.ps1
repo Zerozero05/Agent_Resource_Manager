@@ -1496,6 +1496,7 @@ try {
                         $handoff
                     }
                     'search' {if($request.index -lt 0 -or $request.index -gt 999){throw 'Synthetic Skill index outside fixture.'};$session.Search([int]$request.index)}
+                    'searchObservation' {if($PrivateUi -or -not $AccessibilityInput){throw 'Only available to the isolated accessibility test.'};$session.SearchObservation()}
                     'clear' {$session.Clear();@{cleared=$true}}
                     'filter' {$session.Filter([bool]$request.github)}
                     'openDocument' {$session.OpenDocument([int]$request.index)}
