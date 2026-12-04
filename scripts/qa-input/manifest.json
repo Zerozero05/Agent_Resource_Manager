@@ -1,0 +1,114 @@
+{
+  "source": "3267a430e5b7bb7bed4d7932c64a09b01d1658a3ad745a983188917b557a6e6e",
+  "referenceRun": 46711942425,
+  "frame": {
+    "pid": 3456,
+    "creationFileTime": "134406223680112188",
+    "windowHandle": 393546,
+    "left": 60,
+    "top": 60,
+    "width": 960,
+    "height": 650,
+    "dpi": 96,
+    "captureBounds": [
+      8,
+      31,
+      944,
+      611
+    ],
+    "lastInputTick": 52609,
+    "foreground": true
+  },
+  "controls": {
+    "search": {
+      "x": 477,
+      "y": 335,
+      "sourceName": "搜索 Skill",
+      "box": [
+        351,
+        309,
+        252,
+        52
+      ]
+    },
+    "clear": {
+      "x": 588,
+      "y": 332,
+      "sourceName": "清空搜索",
+      "box": [
+        573,
+        317,
+        30,
+        30
+      ]
+    }
+  },
+  "states": {
+    "all": [
+      {
+        "role": "result-count",
+        "box": [
+          310,
+          509,
+          119,
+          27
+        ],
+        "sha256": "f74b9eaac01ec82f65fe4aff684fdaa28bab51685f132fd975211a308971c1cb",
+        "original": "5854dcf11d50fdba396169d45dff22645907e59a5648bd343fc9ece56db71bc7",
+        "path": "all-1.png"
+      }
+    ],
+    "0000": [
+      {
+        "role": "result-title",
+        "box": [
+          392,
+          613,
+          143,
+          25
+        ],
+        "sha256": "36c3a67f6f8b82c4018277c005127c0562aa661cda9233f27bad37026062db3e",
+        "original": "5093be0a74859531f0756af5b84067d2f696566e19bcb9a184f7bc1c6fe36e30",
+        "path": "search-0000-0.png"
+      },
+      {
+        "role": "result-count",
+        "box": [
+          310,
+          507,
+          119,
+          27
+        ],
+        "sha256": "6ea536c147dfc4cf895778bc7263c1c3e2327e937b21917706cd57531f276310",
+        "original": "6b06fc547f2cc92b37fdbe7168c9005f8878268907d9ce5cd5ed2fb017ed5ff1",
+        "path": "search-0000-2.png"
+      }
+    ],
+    "0001": [
+      {
+        "role": "result-title",
+        "box": [
+          392,
+          613,
+          143,
+          25
+        ],
+        "sha256": "9c53c78b1cbf2eaf8550a7fd9f66b0c63ecc0ecd28fb9e576f39380bc976a41f",
+        "original": "5e20b5bced5787aa7d52ba03172a66a143771db9ac5c0f7c168af4fcdfb2a181",
+        "path": "search-0001-0.png"
+      },
+      {
+        "role": "result-count",
+        "box": [
+          310,
+          507,
+          119,
+          27
+        ],
+        "sha256": "6ea536c147dfc4cf895778bc7263c1c3e2327e937b21917706cd57531f276310",
+        "original": "6b06fc547f2cc92b37fdbe7168c9005f8878268907d9ce5cd5ed2fb017ed5ff1",
+        "path": "search-0001-2.png"
+      }
+    ]
+  }
+}
