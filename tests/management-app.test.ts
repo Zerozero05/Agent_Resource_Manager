@@ -745,6 +745,33 @@ test('clearing the Skill search keeps the input ready for typing and preserves o
   assert.equal(document.activeElement, search);
 });
 
+test('empty Skill filters show a status by the controls and preserve both ways to clear filters', async () => {
+  const f = await fixture();
+  const pane = f.pane();
+  const search = pane.querySelector<HTMLInputElement>('[aria-label="搜索 Skill"]')!;
+  const controls = pane.querySelector('.library-controls')!;
+  const github = button(controls.querySelector('.source-filters')!, 'GitHub');
+  const status = () => controls.querySelector('[role=status]')?.textContent?.trim();
+  const clear = () => [...controls.querySelectorAll<HTMLButtonElement>('button')].filter(item => item.textContent === '清除筛选');
+
+  await click(github);
+  assert.equal(github.getAttribute('aria-pressed'), 'true');
+  assert.equal(status(), '当前筛选无结果');
+  assert.equal(pane.querySelector('.library-panel .empty'), null);
+  assert.equal(clear().length, 1);
+  await click(clear()[0]);
+  assert.deepEqual(results(pane), ['alpha', 'beta']);
+
+  await change(search, 'no such synthetic Skill');
+  assert.equal(status(), '当前筛选无结果');
+  assert.equal(clear().length, 1);
+  await click(clear()[0]);
+  assert.equal(search.value, '');
+  assert.equal(document.activeElement, search);
+  assert.deepEqual(results(pane), ['alpha', 'beta']);
+  assert.match(status() || '', /2 项结果/);
+});
+
 test('typing a Skill search reveals a clipped result without moving focus or horizontal scroll', async () => {
   const f = await fixture();
   const pane = f.pane();

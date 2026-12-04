@@ -14,6 +14,7 @@
 .desktop-workspace .library-summary{margin:.7rem 0 1rem;gap:.55rem 1.25rem}
 .desktop-workspace .category-toolbar{margin-bottom:.65rem;padding-bottom:0}
 .desktop-workspace .library-controls{padding:.75rem 1rem .65rem}
+.desktop-workspace .library-panel[data-filtered-empty=true]>.library-controls{border-bottom:0}
 .desktop-workspace .library-panel.library-cards{min-height:0;flex:initial;box-shadow:none;border-radius:0;border:0;background:transparent}
 .desktop-workspace .library-panel.library-cards .library-controls{padding-inline:0;background:transparent}
 .desktop-workspace .library-panel.library-cards>.table-footer{padding-inline:0}
