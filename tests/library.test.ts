@@ -334,6 +334,34 @@ test('a displayed snapshot indexes text only for searched records and refreshes 
   assert.deepEqual(filterLibraryDomain([replacement], {query:'新记录'}), []);
 });
 
+test('search indexes keep unchanged text across check snapshots and drop renamed or removed entries', () => {
+  const cache = new Map();
+  const first = { id: 'first', name: 'alpha', description: 'Ｍｏｄｅｌ', lastChecked: 'old', readOnly: true };
+  const second = { id: 'second', name: 'beta', notes: '旧笔记' };
+  const rows = [first, second];
+  const search = createLibrarySearch(rows, cache);
+  assert.equal(search({}), rows);
+  assert.equal(cache.size, 0);
+  assert.deepEqual(search({ query: 'model' }), [first]);
+  const translated = cache.get(first.id);
+  assert.ok(translated);
+  assert.equal(cache.size, 2);
+
+  const refreshed = { ...first, lastChecked: 'new', status: 'synced' };
+  const next = createLibrarySearch([refreshed], cache);
+  assert.equal(cache.has(second.id), false);
+  assert.deepEqual(next({ query: 'ＭＯＤＥＬ 只读' }), [refreshed]);
+  assert.equal(cache.get(first.id), translated);
+
+  const changed = { ...refreshed, name: 'gamma', description: '新说明', readOnly: false };
+  const updated = createLibrarySearch([changed], cache);
+  assert.deepEqual(updated({ query: 'model' }), []);
+  assert.deepEqual(updated({ query: '只读' }), []);
+  assert.deepEqual(updated({ query: 'gamma 新说明' }), [changed]);
+  assert.notEqual(cache.get(first.id), translated);
+  assert.equal(cache.size, 1);
+});
+
 test('status counts do not read names to sort unsearched Skill records', () => {
   let nameReads = 0;
   const items = ['synced', 'docs_updated', 'future_status'].map(status => ({

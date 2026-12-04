@@ -148,7 +148,15 @@ function needsAttentionForStatus(skill: LibraryItem, status?: string): boolean {
   const runtimeAttention = skill.runtimeIssues === undefined ? skill.runtimeWarnings?.length : hasRuntimeAttention(skill.runtimeIssues);
   return Boolean(skill.associationPending || skill.localNotice || skill.untrackedFiles?.length || runtimeAttention || runtimeAuditNeedsAttention(skill) || attention.has(status ?? skillStatusKey(skill)));
 }
-function matchesLibrary(options: LibraryQuery, searchText?: WeakMap<LibraryItem, string>) {
+function searchableFields(skill: LibraryItem) {
+  return [skill.name, skill.displayName, skill.alias, skill.notes, skill.description,
+    skill.repo, skill.localPath, skill.remotePath, skill.readOnly ? '只读' : ''];
+}
+type SearchFields = ReturnType<typeof searchableFields>;
+const normalizeSearchFields = (fields: SearchFields) => normalize(fields.filter(Boolean).join(' '));
+type SkillSearchText = (skill: LibraryItem) => string;
+
+function matchesLibrary(options: LibraryQuery, searchText: SkillSearchText = skill => normalizeSearchFields(searchableFields(skill))) {
   const terms = normalize(options.query || '').trim().split(/\s+/).filter(Boolean);
   const source = options.sourceFilter || 'all', status = options.statusFilter || 'all';
   return (skill: LibraryItem) => {
@@ -157,22 +165,36 @@ function matchesLibrary(options: LibraryQuery, searchText?: WeakMap<LibraryItem,
     if (status === 'attention' && !needsAttention(skill)) return false;
     if (status !== 'all' && status !== 'attention' && (isStatusGroup(status) ? displayStatus(skill).group !== status : displayStatus(skill).key !== status)) return false;
     if (!terms.length) return true;
-    let searchable = searchText?.get(skill);
-    if (searchable === undefined) {
-      searchable = normalize([skill.name, skill.displayName, skill.alias, skill.notes, skill.description, skill.repo, skill.localPath, skill.remotePath, skill.readOnly ? '只读' : ''].filter(Boolean).join(' '));
-      searchText?.set(skill, searchable);
-    }
+    const searchable = searchText(skill);
     return terms.every(term => searchable.includes(term));
   };
 }
 type LibraryDomainFilters = Pick<LibraryQuery, 'query' | 'sourceFilter' | 'categoryFilter'>;
-export function filterLibraryDomain<T extends LibraryItem>(items: readonly T[], { query, sourceFilter, categoryFilter }: LibraryDomainFilters, searchText?: WeakMap<LibraryItem, string>): readonly T[] {
+export function filterLibraryDomain<T extends LibraryItem>(items: readonly T[], { query, sourceFilter, categoryFilter }: LibraryDomainFilters, searchText?: SkillSearchText): readonly T[] {
   if (!query?.trim() && (!sourceFilter || sourceFilter === 'all') && (!categoryFilter || categoryFilter === 'all')) return items;
   return items.filter(matchesLibrary({ query, sourceFilter, categoryFilter }, searchText));
 }
-/** The library pane replaces this search when either its records or their annotations change. */
-export function createLibrarySearch<T extends LibraryItem>(items: readonly T[]) {
-  const searchText = new WeakMap<LibraryItem, string>();
+export type LibrarySearchCache = Map<string, { fields: SearchFields; text: string }>;
+
+/** Reuse search text after a check only while its inputs still match the live record. */
+export function createLibrarySearch<T extends LibraryItem>(items: readonly T[], cache?: LibrarySearchCache) {
+  if (cache?.size) {
+    const ids = new Set(items.map(skill => skill.id));
+    for (const id of cache.keys()) if (!ids.has(id)) cache.delete(id);
+  }
+  const indexed = new WeakMap<LibraryItem, string>();
+  const searchText = (skill: LibraryItem) => {
+    const indexedText = indexed.get(skill);
+    if (indexedText !== undefined) return indexedText;
+
+    const fields = searchableFields(skill);
+    const previous = cache?.get(skill.id);
+    const entry = previous && fields.every((field, index) => field === previous.fields[index])
+      ? previous : { fields, text: normalizeSearchFields(fields) };
+    if (entry !== previous) cache?.set(skill.id, entry);
+    indexed.set(skill, entry.text);
+    return entry.text;
+  };
   return (filters: LibraryDomainFilters) => filterLibraryDomain(items, filters, searchText);
 }
 export function queryLibrary<T extends LibraryItem>(items: readonly T[], options: LibraryQuery = {}): T[] {

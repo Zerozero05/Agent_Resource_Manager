@@ -6,7 +6,7 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type { Components } from 'react-markdown';
 import packageInfo from '../package.json';
-import { comparisonScope, createLibrarySearch, displayStatus, githubFolderUrl, libraryCounts, libraryNavigationCounts, libraryStatusOptions, statusFilterLabel, paginateLibrary, queryLibrary, rangeSelection, selectionForDrag, statusExplanation, type LibraryStatusFilter } from './library';
+import { comparisonScope, createLibrarySearch, displayStatus, githubFolderUrl, libraryCounts, libraryNavigationCounts, libraryStatusOptions, statusFilterLabel, paginateLibrary, queryLibrary, rangeSelection, selectionForDrag, statusExplanation, type LibrarySearchCache, type LibraryStatusFilter } from './library';
 import { usePreferenceQueue, type LayoutPreferences } from './usePreferenceQueue';
 import { libraryMode as normalizeLibraryMode, type LibraryMode } from './library';
 import { LibraryCards } from './LibraryCards';
@@ -896,7 +896,8 @@ export default function SessionApp() {
   const skillClients = useMemo(() => indexSkillClients(libraryConnections, libraryById), [libraryConnections, libraryById]);
   const categoryTotal = navigationCounts.categories.get(categoryFilter) ?? 0;
   const libraryQueryKey = JSON.stringify([query, filter, statusFilter, librarySort, libraryPageSize, categoryFilter, readingRefresh]);
-  const searchLibrary = useMemo(() => createLibrarySearch(librarySkills), [librarySkills]);
+  const searchTextCache = useMemo<LibrarySearchCache>(() => new Map(), []);
+  const searchLibrary = useMemo(() => createLibrarySearch(librarySkills, searchTextCache), [librarySkills, searchTextCache]);
   const matchingDomain = useMemo(() => searchLibrary({ query, sourceFilter: filter, categoryFilter }), [searchLibrary, query, filter, categoryFilter]);
   const candidates = useMemo(() => queryLibrary(matchingDomain, { statusFilter, sort: librarySort }), [matchingDomain, statusFilter, librarySort]);
   const statusOptions = useMemo(() => isHome && view === 'skills'
