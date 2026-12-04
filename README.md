@@ -194,6 +194,7 @@ v0.2.7通过351项Rust测试、136项Node测试、TypeScript／Vite、格式与C
 
 | 版本 | 日期 | 主要变更 |
 | --- | --- | --- |
+| 工具定时检查的内存开销 | 2026-12-04 | 1、按需读取工具目录，减少定时检查时的内存分配。[详情](CHANGELOG.md#tool-maintenance-memory-20261204) |
 | 核对 Playwright MCP 入口 | 2026-12-04 | 1、点击「重新核对入口」直接进入预览，再确认保存。读取失败可原地重试。[详情](CHANGELOG.md#node-entry-preview-20261204) |
 | 清空技能搜索 | 2026-12-03 | 1、清空关键词后可直接继续输入，来源与状态筛选仍可单独调整。[详情](CHANGELOG.md#skill-search-clear-20261203) |
 | 说明页的内存占用 | 2026-12-02 | 1、刷新大型技能库后，说明页可及时释放一份旧的列表数据。[详情](CHANGELOG.md#skill-document-memory-20261202) |

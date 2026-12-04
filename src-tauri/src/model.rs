@@ -28,6 +28,22 @@ pub struct State {
     pub check_summary: Value,
 }
 
+impl State {
+    fn worker_read_state() -> Self {
+        Self {
+            skills: Vec::new(),
+            sources: Vec::new(),
+            connections: Vec::new(),
+            settings: Value::Null,
+            local_roots: Vec::new(),
+            ignored_local_paths: Vec::new(),
+            check_mode: String::new(),
+            check_generation: 0,
+            check_summary: Value::Null,
+        }
+    }
+}
+
 fn automatic_checks() -> String {
     "auto".into()
 }
@@ -955,13 +971,16 @@ impl Manager {
             State {
                 skills,
                 sources,
-                connections: Vec::new(),
-                settings: Value::Null,
-                local_roots: Vec::new(),
-                ignored_local_paths: Vec::new(),
-                check_mode: String::new(),
-                check_generation: 0,
-                check_summary: Value::Null,
+                ..State::worker_read_state()
+            },
+        )
+    }
+    pub(crate) fn detached_for_tool_maintenance(&self, runtime: Arc<dyn ManagerRuntime>) -> Self {
+        self.detached_with_state(
+            runtime,
+            State {
+                settings: self.state.settings.clone(),
+                ..State::worker_read_state()
             },
         )
     }

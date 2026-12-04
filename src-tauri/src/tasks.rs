@@ -1227,6 +1227,16 @@ impl TaskSystem {
                 request["action"].as_str(),
                 Some("get_document" | "get_doc_asset")
             );
+        // These scheduled jobs use the live tool and version stores. The
+        // worker only needs settings for its initial maintenance check.
+        let tool_maintenance_read = match request["action"].as_str() {
+            Some("__resource_version_due") => {
+                std::ptr::fn_addr_eq(dispatch, crate::resource_checks::dispatch_due as Dispatch)
+            }
+            Some("__resource_automation_scan") => internal_resource_automation,
+            _ => false,
+        };
+        let publishes_ephemeral = !document_read && !tool_maintenance_read;
         let defer_check_snapshot = request["action"] == "check_now"
             && (local_dispatch || std::ptr::fn_addr_eq(dispatch, crate::dispatch as Dispatch));
         let outcome =
@@ -1290,12 +1300,11 @@ impl TaskSystem {
                         .manager
                         .lock()
                         .map_err(|_| "Manager state lock failed")?;
-                    // Document reads never use approvals; keep large unrelated update
-                    // previews out of both snapshots without changing other tasks.
-                    let include_previews = request["action"] != "get_document" && !document_read;
+                    let include_previews =
+                        publishes_ephemeral && request["action"] != "get_document";
                     let hook = Arc::new(WorkerHook {
                         service: Arc::downgrade(&self),
-                        base: (!document_read).then(|| {
+                        base: publishes_ephemeral.then(|| {
                             Mutex::new(WorkerBase {
                                 state: manager.state.clone(),
                                 previews: if include_previews {
@@ -1315,10 +1324,10 @@ impl TaskSystem {
                         internal_resource_automation,
                         check_summary: defer_check_snapshot.then(|| Mutex::new(None)),
                     });
-                    // This read only needs its target at the point the resource lock is held.
-                    // The original dispatcher still owns validation, I/O, and the result.
                     let worker = if document_read && request["automatic"] != true {
                         manager.detached_for_document(hook.clone(), &request)
+                    } else if tool_maintenance_read {
+                        manager.detached_for_tool_maintenance(hook.clone())
                     } else {
                         manager.detached(hook.clone(), include_previews)
                     };
@@ -1361,7 +1370,7 @@ impl TaskSystem {
                 );
                 // A consumed preview stays consumed on failure. Management history
                 // is already committed with its state by the writer.
-                if !document_read {
+                if publishes_ephemeral {
                     hook.publish_ephemeral(&worker)?;
                 }
                 let mut value = result?;
@@ -5796,6 +5805,53 @@ mod tests {
         manager.save().unwrap();
         (dir, TaskSystem::new(manager).unwrap())
     }
+
+    #[test]
+    fn scheduled_tool_maintenance_leaves_skill_previews_alone() {
+        let (dir, service) = fixture();
+        let tool_id = {
+            let mut manager = service.manager.lock().unwrap();
+            let tool = crate::resources::handle(
+                &manager,
+                &json!({"action":"resource_register","name":"Local tool","kind":"cli","rootPath":dir.path()}),
+            )
+            .unwrap()
+            .unwrap();
+            for index in 0..33 {
+                manager.previews.insert(
+                    format!("skill-export-{index}"),
+                    json!({"kind":"export_plan","createdAt":index}),
+                );
+            }
+            tool["resource"]["id"].as_str().unwrap().to_owned()
+        };
+        let before = service.snapshot().unwrap();
+        let version_check = || {
+            service.execute(
+                json!({"action":"__resource_version_due","automatic":true}),
+                crate::resource_checks::dispatch_due,
+            )
+        };
+        let update_scan = || {
+            service.execute_automatic_resource_step(
+                json!({"action":"__resource_automation_scan","automatic":true}),
+            )
+        };
+        let version = version_check().unwrap();
+        assert_eq!(version["checkedSources"], 0);
+        assert_eq!(version["notChecked"][0]["id"], tool_id);
+        assert_eq!(update_scan().unwrap()["jobs"], json!([]));
+        assert_eq!(service.snapshot().unwrap(), before);
+        {
+            let mut manager = service.manager.lock().unwrap();
+            assert_eq!(manager.previews.len(), 33);
+            manager.state.settings["maintenance"] =
+                json!({"revision":1,"pausedManually":true,"pauseUntil":null,"window":null});
+        }
+        assert!(version_check().is_err());
+        assert!(update_scan().is_err());
+    }
+
     fn start(service: &Arc<TaskSystem>, request: Value) -> String {
         service
             .start(
