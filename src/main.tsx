@@ -27,3 +27,6 @@ async function start() {
   }
 }
 void start();
+if (import.meta.env.VITE_ARM_RENDERER_MEMORY_PROBE === '1') {
+  void import('./renderer-memory-probe').then(module => module.run());
+}

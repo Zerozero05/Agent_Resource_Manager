@@ -44,6 +44,8 @@ mod task_outputs;
 mod tasks;
 mod transaction;
 mod workspace;
+#[cfg(all(windows, feature = "renderer-memory-probe"))]
+mod renderer_memory_probe;
 
 use model::Manager;
 use serde_json::{json, Value};
@@ -1385,12 +1387,19 @@ pub fn run() -> u8 {
     let ready_slot = backend.ready_slot();
     #[cfg(windows)]
     let ipc_shutdown = backend.shutdown_handle();
-    let application = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .manage(service.clone())
         .manage(workspace.clone())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![manager_request])
+        .plugin(tauri_plugin_opener::init());
+    #[cfg(all(windows, feature = "renderer-memory-probe"))]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        manager_request,
+        renderer_memory_probe::renderer_memory_probe
+    ]);
+    #[cfg(not(all(windows, feature = "renderer-memory-probe")))]
+    let builder = builder.invoke_handler(tauri::generate_handler![manager_request]);
+    let application = builder
         .setup(move |app| {
             use tauri::Emitter;
             let handle = app.handle().clone();
