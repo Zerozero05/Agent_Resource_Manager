@@ -244,13 +244,14 @@ public sealed class NativeUiMeasurement : IDisposable {
     }
     else throw new InvalidOperationException("The owned control has no native accessible activation pattern.");
   }
-  void SearchInput(string value) {
-    if(!AccessibilityInput){Text(value);return;}
+  AutomationElement SearchInput(string value) {
+    if(!AccessibilityInput){Text(value);return null;}
     Identity(false);
     AutomationElement edit=Named("搜索 Skill",ControlType.Edit);
     object pattern;
     if(edit==null||!edit.Current.IsEnabled||!edit.TryGetCurrentPattern(ValuePattern.Pattern,out pattern)||((ValuePattern)pattern).Current.IsReadOnly)throw new InvalidOperationException("The owned search input is not editable.");
     ((ValuePattern)pattern).SetValue(value);
+    return edit;
   }
   void Text(string value){List<INPUT> keys=new List<INPUT>{Key(17),Key(65),Key(65,true),Key(17,true)};if(value.Length==0){keys.Add(Key(8));keys.Add(Key(8,true));}foreach(char c in value){keys.Add(new INPUT{type=1,union=new INPUTUNION{key=new KEY{scan=c,flags=4}}});keys.Add(new INPUT{type=1,union=new INPUTUNION{key=new KEY{scan=c,flags=6}}});}Send(keys.ToArray());}
   bool SearchMatches(string value){AutomationElement edit=Named("搜索 Skill",ControlType.Edit);if(edit==null)return false;object pattern;if(!edit.TryGetCurrentPattern(ValuePattern.Pattern,out pattern)||((ValuePattern)pattern).Current.Value!=value)return false;if(SkillCount()!=(value.Length==0?20:1))return false;return value.Length==0||Named("Perf Skill "+value.Substring(value.Length-4),ControlType.Button,false)!=null;}
@@ -258,6 +259,104 @@ public sealed class NativeUiMeasurement : IDisposable {
   void FocusSearch(){if(AccessibilityInput)return;RestoreOwnedForegroundOnce();AutomationElement edit=Named("搜索 Skill",ControlType.Edit);if(edit==null)throw new InvalidOperationException("Search input unavailable.");ClickNative(edit);Wait(()=>{AutomationElement focused=AutomationElement.FocusedElement;return edit.Current.HasKeyboardFocus&&focused!=null&&focused.Current.Name=="搜索 Skill"&&focused.Current.ControlType==ControlType.Edit;});}
   public string RequestedSearchValue { get; private set; }
   public object Search(int index){string value="perf-skill-"+index.ToString("0000");RequestedSearchValue=value;FocusSearch();return Measure("search",()=>SearchInput(value),()=>SearchMatches(value));}
+  bool SearchMatchesFromSnapshot(string expected,ref AutomationElement edit,ref AutomationElement table) {
+    if(edit==null)edit=Named("搜索 Skill",ControlType.Edit);
+    if(edit==null)return false;
+    try {
+      var editCache=new CacheRequest();
+      editCache.Add(AutomationElement.NameProperty);
+      editCache.Add(AutomationElement.IsEnabledProperty);
+      editCache.Add(AutomationElement.IsOffscreenProperty);
+      editCache.Add(ValuePattern.Pattern);
+      editCache.Add(ValuePattern.ValueProperty);
+      long before=Stopwatch.GetTimestamp();
+      try {
+        var observed=edit.GetUpdatedCache(editCache);
+        if(observed.Cached.Name!="搜索 Skill"||!observed.Cached.IsEnabled||observed.Cached.IsOffscreen||
+           (observed.GetCachedPropertyValue(ValuePattern.ValueProperty,true) as string)!=expected)return false;
+      } finally { RecordQuery("<owned-search-value-snapshot>",Stopwatch.GetTimestamp()-before); }
+
+      if(table==null)table=Named("可横向滚动的 Skill 列表",null,false);
+      if(table==null)return false;
+      string target="Perf Skill "+expected.Substring(expected.Length-4);
+      var rowCache=new CacheRequest();
+      rowCache.Add(AutomationElement.NameProperty);
+      rowCache.Add(AutomationElement.IsEnabledProperty);
+      rowCache.Add(AutomationElement.IsOffscreenProperty);
+      before=Stopwatch.GetTimestamp();
+      try {
+        int count=0;
+        bool targetCanBeUsed=false;
+        using(rowCache.Activate()) {
+          var rows=table.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
+          foreach(AutomationElement row in rows) {
+            string title=row.Cached.Name;
+            if(!System.Text.RegularExpressions.Regex.IsMatch(title,@"\APerf Skill [0-9]{4}\z"))continue;
+            count++;
+            if(title==target&&row.Cached.IsEnabled&&!row.Cached.IsOffscreen)targetCanBeUsed=true;
+          }
+        }
+        return count==1&&targetCanBeUsed;
+      } finally { RecordQuery("<scoped-skill-result-snapshot>",Stopwatch.GetTimestamp()-before); }
+    } catch(Exception error) when(SearchElementUnavailable(error)) {
+      edit=null;table=null;
+      return false;
+    }
+  }
+  public object SearchWithPairedObservation(int index) {
+    if(!AccessibilityInput||ConcurrentObservation||index<0||index>999)
+      throw new InvalidOperationException("Expected one synthetic synchronous accessibility search.");
+    string value="perf-skill-"+index.ToString("0000");
+    RequestedSearchValue=value;
+    AutomationElement edit=null,table=null;
+    return Measure("search",()=>edit=SearchInput(value),()=>SearchMatchesFromSnapshot(value,ref edit,ref table));
+  }
+
+  static bool SearchElementUnavailable(Exception error) {
+    return error is ElementNotAvailableException ||
+      error is COMException && error.HResult==unchecked((int)0x80040201);
+  }
+  public object ReadSearchProof() {
+    try {return SearchObservation();}
+    catch(Exception error) when(SearchElementUnavailable(error)) {return null;}
+  }
+  public object ReadSearchElement(string name,string scope) {
+    if(name!="搜索 Skill"&&name!="可横向滚动的 Skill 列表"&&
+       !System.Text.RegularExpressions.Regex.IsMatch(name??"",@"\APerf Skill 00(0[89]|1[0-5])\z"))
+      throw new ArgumentException("A known search fixture element is required.");
+    try {return InspectNamed(name,scope);}
+    catch(Exception error) when(SearchElementUnavailable(error)) {return null;}
+  }
+  public object ObservePhysicalSearch(int index,int sequence) {
+    if(!AccessibilityInput||!keyboardInput||ConcurrentObservation||index<8||index>15||sequence<1||sequence>200)
+      throw new InvalidOperationException("Expected an exact physical search from the isolated desktop fixture.");
+    Identity(true);
+    AutomationElement edit=KeyboardTarget("搜索 Skill");
+    if(!KeyboardFocusOwned(edit)||KeyboardValue(edit)!="")
+      throw new InvalidOperationException("An empty, focused native search field is required before the physical input.");
+    AutomationElement table=Named("可横向滚动的 Skill 列表",null,false);
+    string value="perf-skill-"+index.ToString("0000");
+    string name=@"Local\ARM-SyntheticSearch-"+Pid+"-"+sequence;
+    using(var gate=new EventWaitHandle(false,EventResetMode.ManualReset,name)) {
+      long watchStartedQpc=Stopwatch.GetTimestamp();
+      gate.Set();
+      long deadline=watchStartedQpc+Stopwatch.Frequency*1800/1000;
+      int polls=0;
+      while(Stopwatch.GetTimestamp()<deadline) {
+        Identity(true);
+        polls++;
+        if(SearchMatchesFromSnapshot(value,ref edit,ref table)) {
+          long readyQpc=Stopwatch.GetTimestamp();
+          long readyUtcMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+          Identity(true);
+          return new{sequence,index,value,ready=true,frequency=Stopwatch.Frequency,watchStartedQpc,readyQpc,readyUtcMs,polls};
+        }
+        Thread.Sleep(4);
+      }
+      return new{sequence,index,value,ready=false,frequency=Stopwatch.Frequency,watchStartedQpc,polls};
+    }
+  }
+
   public void Clear(){Click(Button("清空搜索"));Wait(()=>SearchMatches(""));}
   public object Filter(bool github){AutomationElement scope=Named("来源筛选",null,false);if(scope==null)throw new InvalidOperationException("Source filter group unavailable.");AutomationElement button=Button(github?"GitHub":"全部",scope);return Measure("filter",()=>Click(button),()=>github?Named("当前筛选无结果",null,false)!=null&&SkillCount()==0:SkillCount()==20);}
   bool DocumentReady(string title){AutomationElement heading=Named(title,ControlType.Text),tabs=Named("Skill 详情"),tab=tabs==null?null:Find(tabs,"说明",ControlType.TabItem);object selection;return heading!=null&&tabs!=null&&tab!=null&&tab.Current.IsEnabled&&tab.TryGetCurrentPattern(SelectionItemPattern.Pattern,out selection)&&((SelectionItemPattern)selection).Current.IsSelected&&Named("仅用于隔离的本地性能验收，不调用外部程序，不连接远端。",ControlType.Text,false)!=null;}
@@ -1487,6 +1586,14 @@ try {
                 if($PrivateUi -and $request.op -in @('snapshot','names','screenshot','comboState','windowIdentity')){throw 'Whole-interface observations are disabled for the private UI session.'}
                 if($request.op -in @('keyboardShortcut','keyboardEdit','keyboardField','keyboardIme','prepareKeyboardForeground') -and ($PrivateUi -or -not $KeyboardInput)){throw 'Keyboard operations require an explicitly enabled non-private functional session.'}
                 if($request.op -in @('driverMemory','collectDriverMemory') -and (-not $DriverMemoryDiagnostic -or $Mode -ne 'bridge' -or -not $AccessibilityInput -or $KeyboardInput -or $PrivateUi)){throw 'Driver memory diagnostics require an explicitly enabled non-private accessibility-only bridge session without keyboard input.'}
+                if($request.op -in @('searchWithPairedObservation','searchObservationProof','readSearchElement','observePhysicalSearch') -and
+                    ($PrivateUi -or -not $AccessibilityInput -or $ConcurrentObservation -or
+                     $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
+                     $env:GITHUB_REPOSITORY -cne 'Zerozero05/Agent_Resource_Manager' -or
+                     $env:GITHUB_REF_NAME -cne 'codex/qa-search-timeline-full-20261204' -or
+                     -not ([IO.Path]::GetFullPath($DataDirectory)).StartsWith(
+                       'D:\03_github_projects\Agent_Management\Agent_Resource_Manager\validation\manager-data\native-visual-search-screen-timeline-8ea6521\',
+                       [StringComparison]::OrdinalIgnoreCase))) { throw 'The paired observer requires the exact hosted synthetic fixture.' }
                 $value=switch($request.op){
                     'releaseClient' {
                         if(-not $ReleaseDiagnosticClient -or $PrivateUi -or $KeyboardInput -or -not $AccessibilityInput -or -not $DriverMemoryDiagnostic){throw 'Diagnostic client release was not explicitly enabled.'}
@@ -1496,6 +1603,13 @@ try {
                         $handoff
                     }
                     'search' {if($request.index -lt 0 -or $request.index -gt 999){throw 'Synthetic Skill index outside fixture.'};$session.Search([int]$request.index)}
+                    'searchWithPairedObservation' {
+                        if($request.index -isnot [long] -and $request.index -isnot [int]) { throw 'A fixed synthetic search index is required.' }
+                        $session.SearchWithPairedObservation([int]$request.index)
+                    }
+                    'searchObservationProof' {$session.ReadSearchProof()}
+                    'readSearchElement' {$session.ReadSearchElement([string]$request.name,[string]$request.scope)}
+                    'observePhysicalSearch' {$session.ObservePhysicalSearch([int]$request.index,[int]$request.sequence)}
                     'clear' {$session.Clear();@{cleared=$true}}
                     'filter' {$session.Filter([bool]$request.github)}
                     'openDocument' {$session.OpenDocument([int]$request.index)}
