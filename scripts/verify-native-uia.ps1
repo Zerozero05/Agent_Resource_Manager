@@ -244,13 +244,14 @@ public sealed class NativeUiMeasurement : IDisposable {
     }
     else throw new InvalidOperationException("The owned control has no native accessible activation pattern.");
   }
-  void SearchInput(string value) {
-    if(!AccessibilityInput){Text(value);return;}
+  AutomationElement SearchInput(string value) {
+    if(!AccessibilityInput){Text(value);return null;}
     Identity(false);
     AutomationElement edit=Named("搜索 Skill",ControlType.Edit);
     object pattern;
     if(edit==null||!edit.Current.IsEnabled||!edit.TryGetCurrentPattern(ValuePattern.Pattern,out pattern)||((ValuePattern)pattern).Current.IsReadOnly)throw new InvalidOperationException("The owned search input is not editable.");
     ((ValuePattern)pattern).SetValue(value);
+    return edit;
   }
   void Text(string value){List<INPUT> keys=new List<INPUT>{Key(17),Key(65),Key(65,true),Key(17,true)};if(value.Length==0){keys.Add(Key(8));keys.Add(Key(8,true));}foreach(char c in value){keys.Add(new INPUT{type=1,union=new INPUTUNION{key=new KEY{scan=c,flags=4}}});keys.Add(new INPUT{type=1,union=new INPUTUNION{key=new KEY{scan=c,flags=6}}});}Send(keys.ToArray());}
   bool SearchMatches(string value){AutomationElement edit=Named("搜索 Skill",ControlType.Edit);if(edit==null)return false;object pattern;if(!edit.TryGetCurrentPattern(ValuePattern.Pattern,out pattern)||((ValuePattern)pattern).Current.Value!=value)return false;if(SkillCount()!=(value.Length==0?20:1))return false;return value.Length==0||Named("Perf Skill "+value.Substring(value.Length-4),ControlType.Button,false)!=null;}
@@ -258,6 +259,262 @@ public sealed class NativeUiMeasurement : IDisposable {
   void FocusSearch(){if(AccessibilityInput)return;RestoreOwnedForegroundOnce();AutomationElement edit=Named("搜索 Skill",ControlType.Edit);if(edit==null)throw new InvalidOperationException("Search input unavailable.");ClickNative(edit);Wait(()=>{AutomationElement focused=AutomationElement.FocusedElement;return edit.Current.HasKeyboardFocus&&focused!=null&&focused.Current.Name=="搜索 Skill"&&focused.Current.ControlType==ControlType.Edit;});}
   public string RequestedSearchValue { get; private set; }
   public object Search(int index){string value="perf-skill-"+index.ToString("0000");RequestedSearchValue=value;FocusSearch();return Measure("search",()=>SearchInput(value),()=>SearchMatches(value));}
+  bool SearchMatchesFromSnapshot(string expected,ref AutomationElement edit,ref AutomationElement table) {
+    if(edit==null)edit=Named("搜索 Skill",ControlType.Edit);
+    if(edit==null)return false;
+    try {
+      var editCache=new CacheRequest();
+      editCache.Add(AutomationElement.NameProperty);
+      editCache.Add(AutomationElement.IsEnabledProperty);
+      editCache.Add(AutomationElement.IsOffscreenProperty);
+      editCache.Add(ValuePattern.Pattern);
+      editCache.Add(ValuePattern.ValueProperty);
+      long before=Stopwatch.GetTimestamp();
+      try {
+        var observed=edit.GetUpdatedCache(editCache);
+        if(observed.Cached.Name!="搜索 Skill"||!observed.Cached.IsEnabled||observed.Cached.IsOffscreen||
+           (observed.GetCachedPropertyValue(ValuePattern.ValueProperty,true) as string)!=expected)return false;
+      } finally { RecordQuery("<owned-search-value-snapshot>",Stopwatch.GetTimestamp()-before); }
+
+      if(table==null)table=Named("可横向滚动的 Skill 列表",null,false);
+      if(table==null)return false;
+      string target="Perf Skill "+expected.Substring(expected.Length-4);
+      var rowCache=new CacheRequest();
+      rowCache.Add(AutomationElement.NameProperty);
+      rowCache.Add(AutomationElement.IsEnabledProperty);
+      rowCache.Add(AutomationElement.IsOffscreenProperty);
+      before=Stopwatch.GetTimestamp();
+      try {
+        int count=0;
+        bool targetCanBeUsed=false;
+        using(rowCache.Activate()) {
+          var rows=table.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button));
+          foreach(AutomationElement row in rows) {
+            string title=row.Cached.Name;
+            if(!System.Text.RegularExpressions.Regex.IsMatch(title,@"\APerf Skill [0-9]{4}\z"))continue;
+            count++;
+            if(title==target&&row.Cached.IsEnabled&&!row.Cached.IsOffscreen)targetCanBeUsed=true;
+          }
+        }
+        return count==1&&targetCanBeUsed;
+      } finally { RecordQuery("<scoped-skill-result-snapshot>",Stopwatch.GetTimestamp()-before); }
+    } catch(Exception error) when(SearchElementUnavailable(error)) {
+      edit=null;table=null;
+      return false;
+    }
+  }
+  public object SearchWithPairedObservation(int index) {
+    if(!AccessibilityInput||ConcurrentObservation||index<0||index>999)
+      throw new InvalidOperationException("Expected one synthetic synchronous accessibility search.");
+    string value="perf-skill-"+index.ToString("0000");
+    RequestedSearchValue=value;
+    AutomationElement edit=null,table=null;
+    return Measure("search",()=>edit=SearchInput(value),()=>SearchMatchesFromSnapshot(value,ref edit,ref table));
+  }
+
+  static bool SearchElementUnavailable(Exception error) {
+    return error is ElementNotAvailableException ||
+      error is COMException && error.HResult==unchecked((int)0x80040201);
+  }
+  public object ReadSearchProof() {
+    try {return SearchObservation();}
+    catch(Exception error) when(SearchElementUnavailable(error)) {return null;}
+  }
+  public object ReadSearchElement(string name,string scope) {
+    if(name!="搜索 Skill"&&name!="可横向滚动的 Skill 列表"&&
+       !System.Text.RegularExpressions.Regex.IsMatch(name??"",@"\APerf Skill 00(0[89]|1[0-5])\z"))
+      throw new ArgumentException("A known search fixture element is required.");
+    try {return InspectNamed(name,scope);}
+    catch(Exception error) when(SearchElementUnavailable(error)) {return null;}
+  }
+  public object ObservePhysicalSearch(int index,int sequence) {
+    if(!AccessibilityInput||!keyboardInput||ConcurrentObservation||index<8||index>15||sequence<1||sequence>560)
+      throw new InvalidOperationException("Expected an exact physical search from the isolated desktop fixture.");
+    Identity(true);
+    AutomationElement edit=KeyboardTarget("搜索 Skill");
+    if(!KeyboardFocusOwned(edit)||KeyboardValue(edit)!="")
+      throw new InvalidOperationException("An empty, focused native search field is required before the physical input.");
+    AutomationElement table=Named("可横向滚动的 Skill 列表",null,false);
+    string value="perf-skill-"+index.ToString("0000");
+    string name=@"Local\ARM-SyntheticSearch-"+Pid+"-"+sequence;
+    using(var gate=new EventWaitHandle(false,EventResetMode.ManualReset,name)) {
+      long watchStartedQpc=Stopwatch.GetTimestamp();
+      gate.Set();
+      long deadline=watchStartedQpc+Stopwatch.Frequency*1800/1000;
+      int polls=0;
+      while(Stopwatch.GetTimestamp()<deadline) {
+        Identity(true);
+        polls++;
+        if(SearchMatchesFromSnapshot(value,ref edit,ref table)) {
+          long readyQpc=Stopwatch.GetTimestamp();
+          long readyUtcMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+          Identity(true);
+          return new{sequence,index,value,ready=true,frequency=Stopwatch.Frequency,watchStartedQpc,readyQpc,readyUtcMs,polls};
+        }
+        Thread.Sleep(4);
+      }
+      return new{sequence,index,value,ready=false,frequency=Stopwatch.Frequency,watchStartedQpc,polls};
+    }
+  }
+
+  const string InteractionParagraph="仅用于隔离的本地性能验收，不调用外部程序，不连接远端。";
+  const string InteractionTable="可横向滚动的 Skill 列表";
+
+  void ValidateInteraction(string action,int index) {
+    string category=Environment.GetEnvironmentVariable("ARM_NATIVE_NETWORK_LOAD");
+    bool allowed=(category=="download"||category=="update") && (
+      ((action=="filter-github"||action=="filter-all"||action=="tab-home"||action=="tab-document")&&index==0)||
+      (action=="document"&&(index==0||index==66||(index>=100&&index<660))));
+    if(!allowed)throw new ArgumentException("Expected one fixed synthetic interaction.");
+  }
+
+  AutomationElement InteractionTarget(string action,int index,string name) {
+    string scope,expected; ControlType type=ControlType.Button;
+    if(action=="filter-all"||action=="filter-github") {
+      scope="来源筛选"; expected=action=="filter-all"?"全部":"GitHub";
+    } else if(action=="document") {
+      scope=InteractionTable; expected="Perf Skill "+index.ToString("0000");
+    } else {
+      scope="工作区标签"; type=ControlType.TabItem;
+      if(action=="tab-home"&&name!="工作台"&&!(name??"").StartsWith("工作台 ",StringComparison.Ordinal))
+        throw new ArgumentException("Expected the exact native home tab.");
+      expected=action=="tab-home"?name:"Perf Skill 0000";
+    }
+    if(expected!=name)throw new ArgumentException("The requested input target does not match its fixture action.");
+    return Unique(name,type,scope);
+  }
+
+  bool InteractionMatches(string action,int index) {
+    string title="Perf Skill "+index.ToString("0000");
+    string[] names=action=="filter-github"?new[]{"当前筛选无结果","清除筛选"}:
+      action=="filter-all"?new[]{title,InteractionTable}:
+      action=="tab-home"?new[]{"搜索 Skill",title}:
+      new[]{title,InteractionParagraph,"作用与适用范围","说明"};
+    var conditions=new List<Condition>();
+    foreach(string name in names)conditions.Add(new PropertyCondition(AutomationElement.NameProperty,name));
+    var cache=new CacheRequest();
+    cache.Add(AutomationElement.NameProperty); cache.Add(AutomationElement.ControlTypeProperty);
+    cache.Add(AutomationElement.IsOffscreenProperty); cache.Add(AutomationElement.IsEnabledProperty);
+    cache.Add(SelectionItemPattern.IsSelectedProperty); cache.Add(AutomationElement.BoundingRectangleProperty);
+    bool heading=false,tool=false,description=false;
+    var headings=new List<Rect>(); var sections=new List<Rect>(); var bodies=new List<Rect>();
+    try {
+      using(cache.Activate())foreach(AutomationElement element in root.FindAll(TreeScope.Descendants,new OrCondition(conditions.ToArray()))) {
+        var state=element.Cached;
+        if(state.IsOffscreen||!state.IsEnabled)continue;
+        string name=state.Name; ControlType type=state.ControlType;
+        if(action=="filter-github") {
+          heading|=name=="当前筛选无结果"&&type==ControlType.Text;
+          tool|=name=="清除筛选"&&type==ControlType.Button;
+        } else if(action=="filter-all") {
+          heading|=name==InteractionTable;
+          tool|=name==title&&type==ControlType.Button;
+        } else if(action=="tab-home") {
+          heading|=name=="搜索 Skill"&&type==ControlType.Edit;
+          tool|=name==title&&type==ControlType.Button;
+        } else {
+          if(type==ControlType.Text) {
+            if(name==title)headings.Add(state.BoundingRectangle);
+            if(name=="作用与适用范围")sections.Add(state.BoundingRectangle);
+            if(name==InteractionParagraph)bodies.Add(state.BoundingRectangle);
+          }
+          bool selected=type==ControlType.TabItem&&
+            object.Equals(element.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty,true),true);
+          tool|=name==title&&selected;
+          description|=name=="说明"&&selected;
+        }
+      }
+    } catch(Exception error) when(SearchElementUnavailable(error)) { return false; }
+    if(names.Length==2)return heading&&tool;
+    if(!tool||!description||sections.Count!=1||bodies.Count!=1)return false;
+    Rect section=sections[0],body=bodies[0];
+    if(section.IsEmpty||body.IsEmpty||section.Bottom>body.Top)return false;
+    int matches=0;
+    foreach(Rect candidate in headings)
+      if(!candidate.IsEmpty&&candidate.Bottom<=section.Top&&
+         section.Top-candidate.Bottom<=4*body.Height&&Math.Abs(candidate.Left-section.Left)<=2)
+        matches++;
+    return matches==1;
+  }
+
+  public object ReadInteractionNames() {
+    long deadline=Stopwatch.GetTimestamp()+2*Stopwatch.Frequency;
+    int staleReadRetries=0;
+    while(true){
+      Identity(true);
+      try {return new{ names=Names(),staleReadRetries };}
+      catch(Exception error) when(SearchElementUnavailable(error)&&Stopwatch.GetTimestamp()<deadline){
+        staleReadRetries++; Thread.Sleep(20);
+      }
+    }
+  }
+
+  public bool ReadInteractionState(string action,int index) {
+    ValidateInteraction(action,index);
+    Identity(true);
+    return InteractionMatches(action,index);
+  }
+
+  public object ReadInteractionElement(string name,string scope,int headingLevel) {
+    if(name!="搜索 Skill"&&name!=InteractionTable&&name!="当前筛选无结果"&&name!="全部"&&name!="GitHub"&&
+       name!=InteractionParagraph&&name!="说明"&&name!="作用与适用范围"&&name!="清除筛选"&&name!="工作台"&&
+       !(name??"").StartsWith("工作台 ",StringComparison.Ordinal)&&
+       !System.Text.RegularExpressions.Regex.IsMatch(name??"",@"\APerf Skill 0[0-6][0-9]{2}\z"))
+      throw new ArgumentException("Expected one fixed synthetic result element.");
+    if(!String.IsNullOrEmpty(scope)&&scope!=InteractionTable&&scope!="Skill 详情"&&scope!="来源筛选"&&scope!="工作区标签")
+      throw new ArgumentException("Expected an owned synthetic observation scope.");
+    try {
+      if(headingLevel==0)return InspectNamed(name,scope);
+      if(!String.IsNullOrEmpty(scope)||(headingLevel!=1&&headingLevel!=2))
+        throw new ArgumentException("Expected either the Skill document H1 or its first H2.");
+      Identity(true);
+      var headingFilter=new AndCondition(new PropertyCondition(AutomationElement.NameProperty,name),
+        new PropertyCondition(AutomationElement.HeadingLevelProperty,80050+headingLevel));
+      var result=new List<object>();
+      foreach(AutomationElement item in root.FindAll(TreeScope.Descendants,headingFilter)) {
+        var current=item.Current;
+        result.Add(new{name=current.Name,type=current.ControlType.ProgrammaticName,enabled=current.IsEnabled,
+          offscreen=current.IsOffscreen,bounds=current.BoundingRectangle.ToString(),headingLevel});
+      }
+      return result;
+    } catch(Exception error) when(SearchElementUnavailable(error)){return null;}
+  }
+
+  public object ObservePhysicalInteraction(string action,int index,string targetName,int seq,int x,int y) {
+    if(!AccessibilityInput||!keyboardInput||ConcurrentObservation||seq<1||seq>560)
+      throw new InvalidOperationException("Expected one guarded click on the synthetic Windows fixture.");
+    ValidateInteraction(action,index);
+    Identity(true);
+    long inputDeadline=Stopwatch.GetTimestamp()+Stopwatch.Frequency;
+    while(true) {
+      try {
+        AutomationElement target=InteractionTarget(action,index,targetName);
+        if(!target.Current.IsEnabled||target.Current.IsOffscreen||!target.Current.BoundingRectangle.Contains(x,y))
+          throw new InvalidOperationException("The click point no longer belongs to its enabled input target.");
+        break;
+      } catch(Exception error) when(SearchElementUnavailable(error)&&Stopwatch.GetTimestamp()<inputDeadline) {
+        Thread.Sleep(4);
+      }
+    }
+    using(var gate=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\ARM-SyntheticInteraction-"+Pid+"-"+seq)) {
+      long watchStartedQpc=Stopwatch.GetTimestamp(); gate.Set();
+      long deadline=watchStartedQpc+Stopwatch.Frequency*1800/1000;
+      int polls=0;
+      while(Stopwatch.GetTimestamp()<deadline) {
+        Identity(true);
+        polls++;
+        if(InteractionMatches(action,index)) {
+          long readyQpc=Stopwatch.GetTimestamp(),readyUtcMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+          Identity(true);
+          return new{action,index,targetName,sequence=seq,ready=true,frequency=Stopwatch.Frequency,watchStartedQpc,readyQpc,readyUtcMs,polls};
+        }
+        Thread.Sleep(4);
+      }
+      return new{action,index,targetName,sequence=seq,ready=false,frequency=Stopwatch.Frequency,watchStartedQpc,polls};
+    }
+  }
+
+
   public void Clear(){Click(Button("清空搜索"));Wait(()=>SearchMatches(""));}
   public object Filter(bool github){AutomationElement scope=Named("来源筛选",null,false);if(scope==null)throw new InvalidOperationException("Source filter group unavailable.");AutomationElement button=Button(github?"GitHub":"全部",scope);return Measure("filter",()=>Click(button),()=>github?Named("当前筛选无结果",null,false)!=null&&SkillCount()==0:SkillCount()==20);}
   bool DocumentReady(string title){AutomationElement heading=Named(title,ControlType.Text),tabs=Named("Skill 详情"),tab=tabs==null?null:Find(tabs,"说明",ControlType.TabItem);object selection;return heading!=null&&tabs!=null&&tab!=null&&tab.Current.IsEnabled&&tab.TryGetCurrentPattern(SelectionItemPattern.Pattern,out selection)&&((SelectionItemPattern)selection).Current.IsSelected&&Named("仅用于隔离的本地性能验收，不调用外部程序，不连接远端。",ControlType.Text,false)!=null;}
@@ -1487,7 +1744,29 @@ try {
                 if($PrivateUi -and $request.op -in @('snapshot','names','screenshot','comboState','windowIdentity')){throw 'Whole-interface observations are disabled for the private UI session.'}
                 if($request.op -in @('keyboardShortcut','keyboardEdit','keyboardField','keyboardIme','prepareKeyboardForeground') -and ($PrivateUi -or -not $KeyboardInput)){throw 'Keyboard operations require an explicitly enabled non-private functional session.'}
                 if($request.op -in @('driverMemory','collectDriverMemory') -and (-not $DriverMemoryDiagnostic -or $Mode -ne 'bridge' -or -not $AccessibilityInput -or $KeyboardInput -or $PrivateUi)){throw 'Driver memory diagnostics require an explicitly enabled non-private accessibility-only bridge session without keyboard input.'}
+                if($request.op -in @('searchWithPairedObservation','searchObservationProof','readSearchElement','observePhysicalSearch') -and
+                    ($PrivateUi -or -not $AccessibilityInput -or $ConcurrentObservation -or
+                     $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
+                     $env:GITHUB_REPOSITORY -cne 'Zerozero05/Agent_Resource_Manager' -or
+                     $env:GITHUB_REF_NAME -cne 'codex/qa-network-timeline-r4-20261204' -or
+                     $env:ARM_NATIVE_NETWORK_LOAD -cnotin @('download','update') -or
+                     -not ([IO.Path]::GetFullPath($DataDirectory)).StartsWith(
+                       ('D:\03_github_projects\Agent_Management\Agent_Resource_Manager\validation\manager-data\native-visual-network-timeline-20261204\' + $env:ARM_NATIVE_NETWORK_LOAD + '\'),
+                       [StringComparison]::OrdinalIgnoreCase))) { throw 'The paired observer requires the exact hosted synthetic fixture.' }
+                if($request.op -in @('observePhysicalInteraction','interactionState','interactionElement','interactionNames') -and
+                    ($PrivateUi -or -not $AccessibilityInput -or -not $KeyboardInput -or $ConcurrentObservation -or
+                     $env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
+                     $env:GITHUB_REPOSITORY -cne 'Zerozero05/Agent_Resource_Manager' -or
+                     $env:GITHUB_REF_NAME -cne 'codex/qa-network-timeline-r4-20261204' -or
+                     $env:ARM_NATIVE_NETWORK_LOAD -cnotin @('download','update') -or
+                     -not ([IO.Path]::GetFullPath($DataDirectory)).StartsWith(
+                       ('D:\03_github_projects\Agent_Management\Agent_Resource_Manager\validation\manager-data\native-visual-network-timeline-20261204\' + $env:ARM_NATIVE_NETWORK_LOAD + '\'),
+                       [StringComparison]::OrdinalIgnoreCase))) { throw 'Expected the exact hosted synthetic interaction fixture.' }
                 $value=switch($request.op){
+                    'interactionElement' {$session.ReadInteractionElement([string]$request.name,[string]$request.scope,[int]$request.headingLevel)}
+                    'interactionNames' {$session.ReadInteractionNames()}
+                    'interactionState' {$session.ReadInteractionState([string]$request.action,[int]$request.index)}
+                    'observePhysicalInteraction' {$session.ObservePhysicalInteraction([string]$request.action,[int]$request.index,[string]$request.name,[int]$request.sequence,[int]$request.screenX,[int]$request.screenY)}
                     'releaseClient' {
                         if(-not $ReleaseDiagnosticClient -or $PrivateUi -or $KeyboardInput -or -not $AccessibilityInput -or -not $DriverMemoryDiagnostic){throw 'Diagnostic client release was not explicitly enabled.'}
                         if($request.pid -ne $session.Pid -or [string]$request.creationFileTime -cne $session.CreationFileTime -or $request.windowHandle -ne $session.Handle){throw 'Client handoff application identity changed.'}
@@ -1496,6 +1775,13 @@ try {
                         $handoff
                     }
                     'search' {if($request.index -lt 0 -or $request.index -gt 999){throw 'Synthetic Skill index outside fixture.'};$session.Search([int]$request.index)}
+                    'searchWithPairedObservation' {
+                        if($request.index -isnot [long] -and $request.index -isnot [int]) { throw 'A fixed synthetic search index is required.' }
+                        $session.SearchWithPairedObservation([int]$request.index)
+                    }
+                    'searchObservationProof' {$session.ReadSearchProof()}
+                    'readSearchElement' {$session.ReadSearchElement([string]$request.name,[string]$request.scope)}
+                    'observePhysicalSearch' {$session.ObservePhysicalSearch([int]$request.index,[int]$request.sequence)}
                     'clear' {$session.Clear();@{cleared=$true}}
                     'filter' {$session.Filter([bool]$request.github)}
                     'openDocument' {$session.OpenDocument([int]$request.index)}

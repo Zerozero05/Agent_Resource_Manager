@@ -121,7 +121,25 @@ export async function beginUiaNativeDownload(app, dataset, specification) {
   if (!(await stat(directory)).isDirectory() || resolve(app.identity.dataDirectory).toLowerCase() !== resolve(dataset.dataDir).toLowerCase()) throw new Error('Native download load scope does not match the exact isolated dataset.');
   await goTools(app); await invoke(app, '安装发行包'); await invoke(app, 'GitHub 发行版', '发行包来源');
   await setField(app, 'GitHub 仓库或发行链接', `https://github.com/${repository}`); await setField(app, '固定版本（可选）', tag);
-  const query = await waitNativeTask(app, (await actionTask(app, '查询发行版本', 'resource_github_releases')).id);
+  const lookup = async () => {
+    const queryTask = await actionTask(app, '查询发行版本', 'resource_github_releases');
+    return waitNativeTask(app, queryTask.id);
+  };
+  let query;
+  try { query = await lookup(); }
+  catch (error) {
+    // Retry only the read-only metadata request for the fixed native test.
+    // The provider's retry window must elapse before another request.
+    const limit = /GitHub 请求暂缓：服务器限流，约 ([1-9][0-9]{0,2}) 秒后重试$/.exec(error.message);
+    if (!limit || Number(limit[1]) > 120 ||
+        process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
+        process.env.GITHUB_REPOSITORY !== 'Zerozero05/Agent_Resource_Manager' ||
+        process.env.GITHUB_REF_NAME !== 'codex/qa-network-timeline-r4-20261204') throw error;
+    const waitSeconds = Number(limit[1]) + 3;
+    console.log(JSON.stringify({ phase: 'fixed-release-query-rate-limit', waitSeconds }));
+    await sleep(waitSeconds * 1000);
+    query = await lookup();
+  }
   const release = query.result?.releases?.find(value => value.id === releaseId && value.tag === tag), asset = release?.assets?.find(value => value.id === assetId && value.name === assetName && value.size === assetBytes);
   if (!release || !asset) throw new Error('The actual current official GitHub release/asset differs from the pinned native load specification.');
   const releaseOption = `${release.tag}${release.prerelease ? ' · 预发布' : ''}${release.name && release.name !== release.tag ? ` · ${release.name}` : ''}`;
