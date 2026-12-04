@@ -292,8 +292,16 @@ export default function WorkspaceApp({ startup = { basicMode: false } }: { start
   }, []);
   const updateNavigation = useCallback((id: string, patch: PaneNavigationPatch) => {
     if (!ready.current || closingRef.current) return;
-    void applyReply(api('workspace_update_pane', { paneId: id, state: patch }));
-  }, [applyReply]);
+    const save = api<WorkspaceReply>('workspace_update_pane', { paneId: id, state: patch }).catch(async cause => {
+      // A queued navigation save can reach the service after the pane closes or moves.
+      if (errorText(cause) !== '页面已移至其他窗口') throw cause;
+      const latest = await api<WorkspaceReply>('workspace_get');
+      const owner = latest.workspace.windows.find(window => window.label === label);
+      if (latest.workspace.revision < current.current.revision || owner?.panes.some(pane => pane.id === id)) throw cause;
+      return latest;
+    });
+    void applyReply(save);
+  }, [applyReply, label]);
   const closePane = useCallback((id: string) => {
     if (closingRef.current) return;
     void applyReply(api('workspace_close_pane', { paneId: id }));

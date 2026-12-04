@@ -46,7 +46,7 @@ const host = document.getElementById('root')!;
 let unmount = () => {};
 let restoreClock = () => {};
 afterEach(async () => { await act(async () => unmount()); unmount = () => {}; restoreClock(); restoreClock = () => {}; });
-async function mount(failSave = false, options: { snapshot?: Record<string, unknown>; workspace?: WindowWorkspace; basicMode?: boolean; beforeListen?: (name: string) => Promise<void> | undefined; readPaneRuntime?: (paneId: string) => Record<string, unknown>; openPane?: (pane: WorkspacePane) => Promise<WorkspaceNavigation>; taskResult?: (attempt: number) => { snapshot?: Record<string, unknown>; error?: string } } = {}) {
+async function mount(failSave = false, options: { snapshot?: Record<string, unknown>; workspace?: WindowWorkspace; basicMode?: boolean; beforeListen?: (name: string) => Promise<void> | undefined; readPaneRuntime?: (paneId: string) => Record<string, unknown>; openPane?: (pane: WorkspacePane) => Promise<WorkspaceNavigation>; readWorkspace?: () => WorkspaceNavigation; savePaneNavigation?: () => Promise<WorkspaceNavigation>; taskResult?: (attempt: number) => { snapshot?: Record<string, unknown>; error?: string } } = {}) {
   const calls: Record<string, unknown>[] = [], listeners = new Map<string, (event: unknown) => void>();
   const taskCalls: { action: string; args: Record<string, unknown>; foreground: boolean }[] = [];
   const readReplies: (() => Promise<unknown> | unknown)[] = [];
@@ -57,7 +57,7 @@ async function mount(failSave = false, options: { snapshot?: Record<string, unkn
   const fixture = {
     panes: [] as WorkspacePane[],
     onCheckCompletion: undefined as unknown as (stamp: CheckCompletionStamp | null) => Promise<void>,
-    session: undefined as unknown as { pane: WorkspacePane; initialDraft: Record<string, unknown>; goHome: (view?: string, clientId?: string, clientSkillId?: string) => void; openDetail: (skill: { id: string; name: string }, section: 'docs' | 'files' | 'source') => void; requestStorageRestart: (id: string) => Promise<void>; managerSnapshot: { stateRevision?: number; settings?: { marker?: string }; maintenance?: { automaticAllowed?: boolean } }; acceptSnapshot: (snapshot: unknown) => void },
+    session: undefined as unknown as { pane: WorkspacePane; initialDraft: Record<string, unknown>; updateNavigation: (id: string, patch: { scrollTop: number }) => void; goHome: (view?: string, clientId?: string, clientSkillId?: string) => void; openDetail: (skill: { id: string; name: string }, section: 'docs' | 'files' | 'source') => void; requestStorageRestart: (id: string) => Promise<void>; managerSnapshot: { stateRevision?: number; settings?: { marker?: string }; maintenance?: { automaticAllowed?: boolean } }; acceptSnapshot: (snapshot: unknown) => void },
     tasks: { tasks: [], run: async (_label: string, action: string, args: Record<string, unknown>, _origin: unknown, foreground: boolean) => {
       if (!options.snapshot) throw new Error('Window closure must not run a resource task');
       taskCalls.push({ action, args, foreground });
@@ -72,6 +72,8 @@ async function mount(failSave = false, options: { snapshot?: Record<string, unkn
       assert.equal(command, 'manager_request'); const request = args.request; calls.push(request);
       switch (request.action) {
         case 'get_state': return readReplies.length ? readReplies.shift()!() : managerSnapshot;
+        case 'workspace_get': return options.readWorkspace ? { ...reply, workspace: options.readWorkspace() } : reply;
+        case 'workspace_update_pane': return options.savePaneNavigation ? { ...reply, workspace: await options.savePaneNavigation() } : reply;
         case 'workspace_get_pane_runtime': return { runtime: options.readPaneRuntime?.(String(request.paneId)) ?? {} };
         case 'workspace_open_pane': return options.openPane ? { ...reply, workspace: await options.openPane(request.pane as WorkspacePane) } : reply;
         case 'workspace_save': if (failSave) throw new Error('synthetic save failure'); return reply;
@@ -261,6 +263,34 @@ test('a failed pane read does not prevent another pane in the same snapshot from
   assert.deepEqual(fixture.calls.slice(callStart).map(call => [call.action, call.paneId]),
     [firstPane.id, secondPane.id, firstPane.id, secondPane.id].map(id => ['workspace_get_pane_runtime', id]));
 });
+
+for (const paneStillOpen of [false, true]) {
+  test(`late pane navigation keeps errors visible only when the pane still belongs to the window (${paneStillOpen})`, async () => {
+    const home: WorkspacePane = { id: 'home', kind: 'home', state: {} };
+    const detail: WorkspacePane = { id: 'detail', kind: 'detail', skillId: 'a-skill', state: {} };
+    const window = { label: 'main', activePaneId: detail.id, panes: [home, detail] };
+    let authoritative: WorkspaceNavigation = { revision: 1, windows: [window] };
+    let rejectSave!: (cause: Error) => void;
+    const save = new Promise<WorkspaceNavigation>((_resolve, reject) => { rejectSave = reject; });
+    const fixture = await mount(false, {
+      workspace: window, readWorkspace: () => authoritative, savePaneNavigation: () => save,
+    });
+    const before = fixture.calls.length;
+    await act(async () => fixture.session().updateNavigation(detail.id, { scrollTop: 240 }));
+    if (!paneStillOpen) {
+      // The service has already closed the pane, while this renderer still has
+      // its earlier navigation and has yet to receive the close notification.
+      authoritative = { revision: 2, windows: [{ ...window, activePaneId: home.id, panes: [home] }] };
+    }
+    await act(async () => rejectSave(new Error('页面已移至其他窗口')));
+    assert.equal(!!host.querySelector('[role="alert"]'), paneStillOpen);
+    assert.deepEqual(fixture.panes().map(pane => pane.id), paneStillOpen ? [home.id, detail.id] : [home.id]);
+    assert.deepEqual(fixture.calls.slice(before), [
+      { action: 'workspace_update_pane', paneId: detail.id, state: { scrollTop: 240 } },
+      { action: 'workspace_get' },
+    ]);
+  });
+}
 
 test('a completed check reuses already applied state and reads once after an omitted notification', async () => {
   const snapshot = (stateRevision: number, readGeneration: number) => ({
