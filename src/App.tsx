@@ -1546,10 +1546,14 @@ export default function SessionApp() {
     const scale = paneScrollScale(viewport.height, scroller.offsetHeight);
     const top = viewport.top + scroller.clientTop * scale;
     const bottom = top + scroller.clientHeight * scale;
-    if (bounds.height <= 0 || bounds.top < bottom) return;
-    const distance = bounds.bottom - bottom;
+    const titleDistance = bounds.bottom - bottom;
+    if (bounds.height <= 0 || titleDistance <= 0) return;
     const inputBounds = (edit.input.closest('.library-search') || edit.input).getBoundingClientRect();
-    if (inputBounds.height <= 0 || inputBounds.top - distance < top || inputBounds.bottom - distance > bottom) return;
+    const available = inputBounds.top - top;
+    if (inputBounds.height <= 0 || titleDistance > available) return;
+    const rowDistance = row.getBoundingClientRect().bottom - bottom;
+    const distance = rowDistance > titleDistance && rowDistance <= available ? rowDistance : titleDistance;
+    if (inputBounds.bottom - distance > bottom) return;
     homeRestorePending.current = false;
     scroller.scrollTop += distance / scale;
   }, [isHome, query, ready, session.visible, view]);

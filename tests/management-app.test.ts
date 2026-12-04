@@ -745,7 +745,7 @@ test('clearing the Skill search keeps the input ready for typing and preserves o
   assert.equal(document.activeElement, search);
 });
 
-test('typing a Skill search reveals an offscreen title without moving focus or horizontal scroll', async () => {
+test('typing a Skill search reveals a clipped result without moving focus or horizontal scroll', async () => {
   const f = await fixture();
   const pane = f.pane();
   const search = pane.querySelector<HTMLInputElement>('[aria-label="搜索 Skill"]')!;
@@ -754,10 +754,14 @@ test('typing a Skill search reveals an offscreen title without moving focus or h
   Object.defineProperties(scroller, { clientHeight: { value: 500 }, offsetHeight: { value: 500 } });
   const original = dom.window.HTMLElement.prototype.getBoundingClientRect;
   let titleTop = 792, inputTop = 415;
+  let resultRowBottom: number | undefined;
   dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
     if (this === scroller) return new dom.window.DOMRect(0, 135, 960, 575);
     if (this === search.closest('.library-search')) return new dom.window.DOMRect(433, inputTop - scroller.scrollTop * 1.15, 240, 52);
     if (this.matches('.skill-name-button') && pane.contains(this)) return new dom.window.DOMRect(433, titleTop - scroller.scrollTop * 1.15, 201, 31);
+    if (this.matches('tr[data-skill-id]') && pane.contains(this) && resultRowBottom !== undefined) {
+      return new dom.window.DOMRect(400, titleTop - 10 - scroller.scrollTop * 1.15, 510, resultRowBottom - titleTop + 10);
+    }
     return original.call(this);
   };
   try {
@@ -781,6 +785,22 @@ test('typing a Skill search reveals an offscreen title without moving focus or h
     await change(search, 'beta-origin');
     assert.deepEqual(results(pane), ['beta']);
     assert.equal(scroller.scrollTop, revealedTop, 'a short viewport must not scroll the focused input out of view');
+    assert.equal(document.activeElement, search);
+
+    titleTop = 681 + scroller.scrollTop * 1.15;
+    inputTop = 405 + scroller.scrollTop * 1.15;
+    resultRowBottom = 770 + scroller.scrollTop * 1.15;
+    await change(search, 'beta-orig');
+    assert(Math.abs(scroller.scrollTop - (revealedTop + 60 / 1.15)) < 0.01, 'reveal the whole row when the title is partly clipped and the row fits');
+    assert.equal(document.activeElement, search);
+    assert.equal(table.scrollLeft, 25);
+
+    const rowRevealedTop = scroller.scrollTop;
+    titleTop = 685 + rowRevealedTop * 1.15;
+    inputTop = 160 + rowRevealedTop * 1.15;
+    resultRowBottom = 770 + rowRevealedTop * 1.15;
+    await change(search, 'beta-ori');
+    assert(Math.abs(scroller.scrollTop - (rowRevealedTop + 6 / 1.15)) < 0.01, 'reveal the title when the entire row would hide the input');
     assert.equal(document.activeElement, search);
   } finally { dom.window.HTMLElement.prototype.getBoundingClientRect = original; }
 });
