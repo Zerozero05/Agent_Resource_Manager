@@ -163,10 +163,14 @@ function matchesLibrary(options: LibraryQuery, searchText: SkillSearchText = ski
     if (options.categoryFilter === 'favorites' ? !skill.favorite : options.categoryFilter === 'uncategorized' ? Boolean(skill.categoryId) : options.categoryFilter && options.categoryFilter !== 'all' && skill.categoryId !== options.categoryFilter) return false;
     if (source === 'local' && !skill.localPath || source === 'github' && !skill.sourceId || source === 'linked' && !(skill.localPath && skill.sourceId)) return false;
     if (status === 'attention' && !needsAttention(skill)) return false;
-    if (status !== 'all' && status !== 'attention' && (isStatusGroup(status) ? displayStatus(skill).group !== status : displayStatus(skill).key !== status)) return false;
+    if (status !== 'all' && status !== 'attention') {
+      const key = skillStatusKey(skill);
+      if (isStatusGroup(status) ? statusInfo(key).group !== status : key !== status) return false;
+    }
     if (!terms.length) return true;
     const searchable = searchText(skill);
-    return terms.every(term => searchable.includes(term));
+    for (let i = 0; i < terms.length; i++) if (!searchable.includes(terms[i])) return false;
+    return true;
   };
 }
 type LibraryDomainFilters = Pick<LibraryQuery, 'query' | 'sourceFilter' | 'categoryFilter'>;
@@ -200,8 +204,8 @@ export function createLibrarySearch<T extends LibraryItem>(items: readonly T[], 
 export function queryLibrary<T extends LibraryItem>(items: readonly T[], options: LibraryQuery = {}): T[] {
   return items.filter(matchesLibrary(options)).sort((a, b) => {
     if (options.sort === 'status') {
-      const rank = (s: T) => priority[displayStatus(s).key] ?? 10;
-      const difference = rank(a) - rank(b); if (difference) return difference;
+      const difference = (priority[skillStatusKey(a)] ?? 10) - (priority[skillStatusKey(b)] ?? 10);
+      if (difference) return difference;
     }
     if (options.sort === 'checked') {
       const checked = (s: T) => { const time = Date.parse(s.lastChecked || ''); return Number.isFinite(time) ? time : 0; };

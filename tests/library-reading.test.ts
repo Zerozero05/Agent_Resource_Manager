@@ -9,6 +9,19 @@ test('initial reading uses the requested sorted and filtered IDs without retaini
   assert.notEqual(reading.ids, candidates);
 });
 
+test('the library index keeps a stable order without retaining deleted or filtered items after a new query', () => {
+  const inventory = new Map([['a', {}], ['b', {}], ['c', {}]]);
+  const previous = { key: 'q', ids: ['a', 'b'] };
+  const stable = reconcileLibraryReading(previous, inventory, ['a', 'b'], 'q');
+  assert.equal(stable.ids, previous.ids);
+  assert.equal(stable.pending, false);
+  inventory.delete('a');
+  assert.deepEqual(reconcileLibraryReading(stable, inventory, ['a', 'b'], 'q'), { key: 'q', ids: ['b'], pending: true });
+  const changed = reconcileLibraryReading(stable, inventory, ['c'], 'q');
+  assert.deepEqual(changed, { key: 'q', ids: ['b', 'c'], pending: true });
+  assert.deepEqual(reconcileLibraryReading(changed, inventory, ['c'], 'new'), { key: 'new', ids: ['c'], pending: false });
+});
+
 test('background status and check-time sorting preserve the existing reading order', () => {
   const previous = { key: 'checked', ids: ['a', 'b', 'c'] };
   const reading = reconcileLibraryReading(previous, ['c', 'b', 'a'], ['c', 'a', 'b'], 'checked');

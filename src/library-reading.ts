@@ -1,9 +1,12 @@
 export type LibraryReading = { key: string; ids: string[] };
 
 /** Keep the reading cohort until user intent changes; only full-inventory absence removes an ID. */
-export function reconcileLibraryReading(previous: LibraryReading | null, allIds: readonly string[], candidateIds: readonly string[], key: string): LibraryReading & { pending: boolean } {
+export function reconcileLibraryReading(previous: LibraryReading | null, allIds: readonly string[] | ReadonlyMap<string, unknown>, candidateIds: readonly string[], key: string): LibraryReading & { pending: boolean } {
   if (!previous || previous.key !== key) return { key, ids: [...candidateIds], pending: false };
-  const available = new Set(allIds);
+  const available = 'has' in allIds ? allIds : new Set(allIds);
+  if (previous.ids.length === candidateIds.length && previous.ids.every((id, i) => id === candidateIds[i] && available.has(id))) {
+    return { key, ids: previous.ids, pending: false };
+  }
   const ids = previous.ids.filter(id => available.has(id));
   const retained = new Set(ids);
   for (const id of candidateIds) {

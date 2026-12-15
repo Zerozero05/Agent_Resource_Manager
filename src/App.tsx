@@ -181,6 +181,13 @@ async function request<T>(action: string, args: Record<string, unknown> = {}) {
   if (!isTauri()) throw new Error('此页面需要在 Agent Resource Manager 桌面程序中打开，浏览器预览无法访问本地目录或凭据。');
   return invoke<T>('manager_request', { request: { action, ...args } });
 }
+// Reuse the fixed icon elements across rows. Selection, labels and actions stay row-specific.
+const rowIcons = {
+  grip: <GripVertical size={16} />, file: <FileCode2 size={15} />, locked: <LockKeyhole size={15} />,
+  star: <Star size={15} fill="none" />, favorite: <Star size={15} fill="currentColor" />,
+  repo: <Github size={13} />, folder: <FolderOpen size={13} />, menu: <ChevronDown size={14} />,
+};
+
 function Badge({ skill }: { skill: Skill }) {
   const status = displayStatus(skill);
   return <span className={`badge ${status.tone}`} title={statusExplanation(skill)} data-status={status.key}><span className="status-dot" />{status.label}</span>;
@@ -739,9 +746,17 @@ export default function SessionApp() {
         setSidebarCollapsed(next.settings?.sidebarCollapsed === true);
         editorInitialized.current = true;
       }
-      setSelectedId(previous => pane.kind !== 'home' ? pane.skillId || previous : nearestSurvivingId(readingRef.current?.ids || stateRef.current.skills.map(skill => skill.id), next.skills.map(skill => skill.id), previous));
-      const existingIds = new Set(next.skills.map(skill => skill.id));
-      setCheckedSkills(previous => previous.every(id => existingIds.has(id)) ? previous : previous.filter(id => existingIds.has(id)));
+      const skills = next.skills;
+      setSelectedId(previous => {
+        if (pane.kind !== 'home') return pane.skillId || previous;
+        if (skills.some(skill => skill.id === previous)) return previous;
+        return nearestSurvivingId(readingRef.current?.ids || stateRef.current.skills.map(skill => skill.id), skills.map(skill => skill.id), previous);
+      });
+      setCheckedSkills(previous => {
+        if (!previous.length) return previous;
+        const existingIds = new Set(skills.map(skill => skill.id));
+        return previous.every(id => existingIds.has(id)) ? previous : previous.filter(id => existingIds.has(id));
+      });
     }
   }, [notify]);
   const basicModeRef = useRef(basicMode); basicModeRef.current = basicMode;
@@ -891,7 +906,11 @@ export default function SessionApp() {
   const resolvedCategoryColors = useMemo(() => categoryColors(categories), [categories]);
   const categoryTitle = categoryFilter === 'all' ? '全部 Skills' : categoryFilter === 'favorites' ? '收藏' : categoryFilter === 'uncategorized' ? '未分类' : categories.find(category => category.id === categoryFilter)?.name || '分类已不存在';
   const librarySkills = isHome ? displaySkills : EMPTY.skills;
-  const libraryById = useMemo(() => new Map(librarySkills.map(skill => [skill.id, skill])), [librarySkills]);
+  const libraryById = useMemo(() => {
+    const index = new Map<string, Skill>();
+    for (const skill of librarySkills) index.set(skill.id, skill);
+    return index;
+  }, [librarySkills]);
   const skillClients = useMemo(() => indexSkillClients(libraryConnections, libraryById), [libraryConnections, libraryById]);
   const categoryTotal = navigationCounts.categories.get(categoryFilter) ?? 0;
   const libraryQueryKey = JSON.stringify([query, filter, statusFilter, librarySort, libraryPageSize, categoryFilter, readingRefresh]);
@@ -902,16 +921,17 @@ export default function SessionApp() {
   const statusOptions = useMemo(() => isHome && view === 'skills'
     ? libraryStatusOptions(matchingDomain, { statusFilter }) : [],
   [isHome, view, matchingDomain, statusFilter]);
-  const reading = useMemo(() => reconcileLibraryReading(readingRef.current, librarySkills.map(skill => skill.id), candidates.map(skill => skill.id), libraryQueryKey), [librarySkills, candidates, libraryQueryKey]);
+  const reading = useMemo(() => reconcileLibraryReading(readingRef.current, libraryById, candidates.map(skill => skill.id), libraryQueryKey), [libraryById, candidates, libraryQueryKey]);
   useLayoutEffect(() => { if (isHome && ready) readingRef.current = reading; }, [isHome, ready, reading]);
   const matching = useMemo(() => {
+    if (!reading.pending) return candidates;
     const rows: Skill[] = [];
     for (const id of reading.ids) {
       const skill = libraryById.get(id);
       if (skill) rows.push(skill);
     }
     return rows;
-  }, [libraryById, reading]);
+  }, [libraryById, reading, candidates]);
   const libraryResult = useMemo(() => paginateLibrary(matching, libraryPage, libraryPageSize), [matching, libraryPage, libraryPageSize]);
   const libraryFacetActive = filter !== 'all' || statusFilter !== 'all';
   const libraryNoMatches = ready && categoryTotal > 0 && matching.length === 0;
@@ -1495,7 +1515,7 @@ export default function SessionApp() {
       ] });
     };
     return <Button className="table-action" variant="ghost" draggable={false} aria-label={label} title={label}
-      aria-haspopup="menu" aria-expanded={floatingMenu?.id === id} onClick={open} onKeyDown={open}>操作<ChevronDown size={14} /></Button>;
+      aria-haspopup="menu" aria-expanded={floatingMenu?.id === id} onClick={open} onKeyDown={open}>操作{rowIcons.menu}</Button>;
   }
   const categoryPanel = isHome && <section className="category-panel" aria-label="Skill 分类">
     <div className="category-heading"><strong>分类</strong><button className="icon-button" aria-label="创建分类" title="创建分类" disabled={busy} onClick={() => editCategory()}><Plus size={16} /></button>{compactSidebar && <button className="icon-button" aria-label="关闭分类面板" onClick={() => setSidebarFlyout(false)}><X size={15} /></button>}</div>
@@ -1999,11 +2019,11 @@ export default function SessionApp() {
               <table className="skill-table"><thead><tr><th className="select-column"><input type="checkbox" aria-label="选择本页全部 Skill" checked={!!pageSkillIds.length && visibleChecked.length === pageSkillIds.length} disabled={busy} onChange={event => { setCheckedSkills(event.target.checked ? pageSkillIds : []); selectionAnchor.current = pageSkillIds[0] || null; }} /></th><th scope="col">名称与用途</th><th scope="col">来源与客户端</th><th scope="col">状态</th><th scope="col">版本</th><th scope="col" className="actions-column">操作</th></tr></thead>
               <tbody>{libraryResult.items.map(skill => <tr key={skill.id} data-skill-id={skill.id} tabIndex={0} className={`skill-table-row ${selectedId === skill.id ? 'is-current' : ''} ${visibleChecked.includes(skill.id) ? 'is-checked' : ''}`} draggable={!busy && visibleChecked.includes(skill.id)} onPointerDownCapture={dragPointer} onDragStart={event => startSkillDrag(event, skill)} onDragEnd={endSkillDrag} onClick={() => { if (Date.now() >= dragSuppressedUntil.current) setSelectedId(skill.id); }} onFocus={event => { if (event.target === event.currentTarget) setSelectedId(skill.id); }}>
                 <td className="select-column"><input type="checkbox" draggable={false} aria-label={`选择 ${skillName(skill)}`} checked={visibleChecked.includes(skill.id)} disabled={busy} onClick={event => { event.stopPropagation(); chooseRow(skill.id, event.currentTarget.checked, event.shiftKey); }} onChange={() => {}} /></td>
-                <td className="skill-name-cell skill-drag-zone"><button className="icon-button skill-drag-handle" draggable={!busy} disabled={busy} aria-label={`拖动 ${skillName(skill)} 归类`} title="拖入侧栏分类；勾选后拖动选中行可批量归类" onClick={event => event.stopPropagation()} onDragStart={event => startSkillDrag(event, skill)} onDragEnd={endSkillDrag}><GripVertical size={16} /></button>
-                  <div className="skill-name-heading"><button className="skill-name-button" title={skillName(skill)} onClick={() => openDetail(skill)}>{skill.readOnly ? <LockKeyhole size={15} /> : <FileCode2 size={15} />}<strong>{skillName(skill)}</strong></button><button className={`icon-button favorite-button ${skill.favorite ? 'is-favorite' : ''}`} draggable={false} aria-label={`${skill.favorite ? '取消收藏' : '收藏'} ${skillName(skill)}`} aria-pressed={!!skill.favorite} title={skill.favorite ? '取消收藏；原分类保持不变' : '收藏此 Skill'} disabled={busy} onClick={event => { event.stopPropagation(); void toggleFavorite(skill); }}><Star size={15} fill={skill.favorite ? 'currentColor' : 'none'} /></button></div>
+                <td className="skill-name-cell skill-drag-zone"><button className="icon-button skill-drag-handle" draggable={!busy} disabled={busy} aria-label={`拖动 ${skillName(skill)} 归类`} title="拖入侧栏分类；勾选后拖动选中行可批量归类" onClick={event => event.stopPropagation()} onDragStart={event => startSkillDrag(event, skill)} onDragEnd={endSkillDrag}>{rowIcons.grip}</button>
+                  <div className="skill-name-heading"><button className="skill-name-button" title={skillName(skill)} onClick={() => openDetail(skill)}>{skill.readOnly ? rowIcons.locked : rowIcons.file}<strong>{skillName(skill)}</strong></button><button className={`icon-button favorite-button ${skill.favorite ? 'is-favorite' : ''}`} draggable={false} aria-label={`${skill.favorite ? '取消收藏' : '收藏'} ${skillName(skill)}`} aria-pressed={!!skill.favorite} title={skill.favorite ? '取消收藏；原分类保持不变' : '收藏此 Skill'} disabled={busy} onClick={event => { event.stopPropagation(); void toggleFavorite(skill); }}>{skill.favorite ? rowIcons.favorite : rowIcons.star}</button></div>
                   <div className="skill-list-caption">{skill.categoryId && !categories.some(item => item.id === categoryFilter) && <CategoryChip category={categories.find(category => category.id === skill.categoryId)} color={resolvedCategoryColors.get(skill.categoryId)} className="table-category-chip" />}<span className="skill-table-description" title={skill.description || undefined}>{skill.description || ''}</span></div>
                 </td>
-                <td className="skill-source-cell"><div className="skill-source-links">{skill.repo && <button className="source-path-link" draggable={false} title={remoteDirectoryUrl(skill)} onClick={event => { event.stopPropagation(); void external(remoteDirectoryUrl(skill)); }}><Github size={13} /><span className="skill-source-path"><bdi>{skill.repo}{skill.remotePath ? `/${skill.remotePath}` : ''}</bdi></span>{skill.private && <LockKeyhole size={10} />}</button>}{skill.localPath && <button className={`source-path-link local-source-link ${skill.repo ? 'is-icon' : ''}`} draggable={false} title={skill.localPath} aria-label="打开本地文件夹" aria-description={skill.localPath} disabled={busy} onClick={event => { event.stopPropagation(); void openFolder(skill); }}><FolderOpen size={13} />{!skill.repo && <span className="skill-source-path"><bdi>{skill.localPath}</bdi></span>}</button>}{!skill.repo && !skill.localPath && <span className="muted">未知来源</span>}</div>{renderSkillClients(skill)}</td>
+                <td className="skill-source-cell"><div className="skill-source-links">{skill.repo && <button className="source-path-link" draggable={false} title={remoteDirectoryUrl(skill)} onClick={event => { event.stopPropagation(); void external(remoteDirectoryUrl(skill)); }}>{rowIcons.repo}<span className="skill-source-path"><bdi>{skill.repo}{skill.remotePath ? `/${skill.remotePath}` : ''}</bdi></span>{skill.private && <LockKeyhole size={10} />}</button>}{skill.localPath && <button className={`source-path-link local-source-link ${skill.repo ? 'is-icon' : ''}`} draggable={false} title={skill.localPath} aria-label="打开本地文件夹" aria-description={skill.localPath} disabled={busy} onClick={event => { event.stopPropagation(); void openFolder(skill); }}>{rowIcons.folder}{!skill.repo && <span className="skill-source-path"><bdi>{skill.localPath}</bdi></span>}</button>}{!skill.repo && !skill.localPath && <span className="muted">未知来源</span>}</div>{renderSkillClients(skill)}</td>
                 <td className="skill-status-cell">
                   <Badge skill={skill} />
                   {['changed', 'review', 'problem'].includes(displayStatus(skill).group) && <button type="button" className="table-row-notice list-notice-link" title={statusExplanation(skill)} onClick={event => { event.stopPropagation(); openDetail(skill, 'source'); }}><span>{skill.error ? skillErrorSummary(skill) : displayStatus(skill).detail}</span><ChevronRight size={12} /></button>}
