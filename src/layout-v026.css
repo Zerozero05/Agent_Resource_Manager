@@ -2,23 +2,24 @@
 .desktop-workspace .app-shell>.main{padding-top:0;scrollbar-gutter:stable}
 .desktop-workspace .page-header{padding-top:1rem;margin-bottom:.85rem;gap:.75rem 1rem;align-items:center}
 .desktop-workspace .page-header h1{margin:0;font-size:1.4rem;line-height:1.4;letter-spacing:-.02em}
-.desktop-workspace .page-title-group{flex:1;min-width:0}
+.desktop-workspace .page-title-group{flex:0 0 auto;min-width:0;max-width:100%}
 .desktop-workspace .page-title-group h1{overflow-wrap:anywhere}
-.desktop-workspace .page-title-group .library-summary{padding:0;margin:.3rem 0 0;border:0;gap:.3rem .85rem;font-size:.8125rem;line-height:1.6;flex-wrap:wrap;color:var(--text-secondary)}
-.desktop-workspace .page-title-group .library-summary .summary-number{font-size:inherit;font-weight:650}
-.desktop-workspace .page-title-group .library-summary .repository-total{margin-left:0;font-size:inherit}
-.desktop-workspace .page-header .header-actions{flex:0 1 auto;margin-top:0;gap:6px;flex-wrap:wrap}
+.desktop-workspace .page-header .header-actions{flex:0 1 auto;max-width:100%;margin:0 0 0 auto;gap:8px;flex-wrap:wrap}
+.desktop-workspace .page-header .command-palette-trigger{font-size:.8125rem}
 .desktop-workspace .page-header .header-actions .button{font-size:.8125rem;padding:7px 10px}
 .desktop-workspace .page-header p{margin:0;line-height:1.65}
 .desktop-workspace .eyebrow{margin-bottom:.3rem}
-.desktop-workspace .library-summary{margin:.7rem 0 1rem;gap:.55rem 1.25rem}
+.desktop-workspace .main[data-view=skills]>.page-header{row-gap:.3rem}
+.desktop-workspace .page-header .library-summary{flex:1 0 100%;padding:0;margin:0;border:0;gap:.25rem .85rem;font-size:.8125rem;line-height:1.6;flex-wrap:wrap;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.desktop-workspace .page-header .library-summary .summary-number{font-size:inherit;font-weight:650}
+.desktop-workspace .page-header .library-summary .repository-total{margin-left:0;font-size:inherit}
 .desktop-workspace .category-toolbar{margin-bottom:.65rem;padding-bottom:0}
-.desktop-workspace .library-controls{padding:.75rem 1rem .65rem}
+.desktop-workspace .library-controls{padding:.65rem .9rem .55rem;gap:.55rem}
 .desktop-workspace .library-panel[data-filtered-empty=true]>.library-controls{border-bottom:0}
 .desktop-workspace .library-panel.library-cards{min-height:0;flex:initial;box-shadow:none;border-radius:0;border:0;background:transparent}
-.desktop-workspace .library-panel.library-cards .library-controls{padding-inline:0;background:transparent}
+.desktop-workspace .library-panel.library-cards .library-controls{padding:0 0 .5rem;background:transparent}
 .desktop-workspace .library-panel.library-cards>.table-footer{padding-inline:0}
-.desktop-workspace .library-controls .library-selection-bar{padding:.5rem 0 0;margin-top:.5rem;min-height:0;gap:.35rem .75rem;border-top:1px solid var(--line);background:transparent;font-size:.875rem}
+.desktop-workspace .library-controls .library-selection-bar{padding:0;margin:0;min-height:0;gap:.35rem .75rem;background:transparent;font-size:.8125rem;font-variant-numeric:tabular-nums}
 .desktop-workspace .library-selection-bar>.library-batch-actions{margin-left:auto;display:flex;gap:.4rem;align-items:center;flex-wrap:wrap}
 .desktop-workspace .library-mode button{white-space:nowrap}
 .desktop-workspace .table-category-chip{margin-left:.3rem;max-width:9rem;font-size:.75rem;padding:.1rem .35rem;flex:none}
@@ -44,19 +45,44 @@
 }
 /* Compact hierarchy: one title, one source overview, contextual category and actions. */
 .desktop-workspace .sidebar nav{margin-top:1rem}
-.desktop-workspace .library-summary{padding:0;margin:.15rem 0 .85rem;border:0;gap:.4rem 1rem;font-size:.85rem;flex-wrap:wrap}
-.desktop-workspace .library-summary .summary-number{font-size:1rem}
 .desktop-workspace .skill-source-cell{vertical-align:middle}
 .desktop-workspace .skill-source-cell>.source-path-link{display:inline-flex;vertical-align:middle;max-width:calc(100% - 2rem)}
 .desktop-workspace .source-path-link.is-icon{width:1.6rem;height:1.6rem;justify-content:center;border-radius:4px;flex:none}
 .desktop-workspace .source-path-link.is-icon:hover{background:var(--hover)}
 .desktop-workspace .skill-table-description:empty{display:none}
 .desktop-workspace .page-footer{justify-content:flex-end;padding-block:.6rem;font-size:.75rem}
-@container workspace-pane (max-width:700px){.desktop-workspace .page-header{align-items:flex-start;gap:.65rem}.desktop-workspace .page-header .header-actions{width:100%;margin:0}.desktop-workspace .library-summary{gap:.35rem .75rem}}
+@container workspace-pane (max-width:700px){
+  .desktop-workspace .page-header{gap:.5rem}
+  .desktop-workspace .page-header .library-summary{gap:.25rem .65rem}
+}
 
 /* A tight pane keeps each Skill's identity above its sources and actions. */
 .desktop-workspace .skill-table-scroll { container: skill-list / inline-size; }
-.desktop-workspace .library-list .library-search { flex-basis: 11rem; }
+.desktop-workspace .library-panel .library-search { flex-basis: 11rem; }
+@container workspace-pane (max-width: 35rem) {
+  .desktop-workspace .main[data-view=skills]>.page-header { padding-top: .6rem; margin-bottom: .6rem; }
+  .desktop-workspace .main[data-view=skills] .command-palette-trigger kbd,
+  .desktop-workspace .page-header .library-summary svg { display: none; }
+  .desktop-workspace .page-header .library-summary { column-gap: .7rem; }
+  .desktop-workspace .library-filter-row { gap: .4rem .6rem; }
+  .desktop-workspace .library-controls .library-sort { margin-left: auto; }
+  .desktop-workspace .library-controls .source-filters button { padding-inline: .4rem; }
+}
+@container workspace-pane (max-width: 30rem) {
+  .desktop-workspace .page-header .library-summary { column-gap: .6rem; }
+  .desktop-workspace .page-header .library-summary>span { gap: .25rem; }
+  .desktop-workspace .page-header .summary-context { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .desktop-workspace .main[data-view=skills] .command-palette-trigger span,
+  .desktop-workspace .library-mode button span { display: none; }
+  .desktop-workspace .library-mode button { min-inline-size: 2rem; min-block-size: 1.85rem; justify-content: center; }
+  .desktop-workspace .library-controls { gap: .4rem; }
+  .desktop-workspace .library-query-field input { padding-block: .25rem; }
+  .desktop-workspace .library-controls .source-filters { width: 100%; flex-wrap: wrap; }
+  .desktop-workspace .library-controls .source-filters button { flex: 1 0 auto; }
+  .desktop-workspace .library-controls .compact-select { flex: 1 1 auto; }
+  .desktop-workspace .library-controls .compact-select select { flex: 1; max-width: none; }
+  .desktop-workspace .library-card-grid { padding-block-start: .5rem; }
+}
 .desktop-workspace .skill-table th:nth-child(3) { width: 15%; }
 .desktop-workspace .skill-table th:nth-child(4) { width: 6.35rem; }
 .desktop-workspace .skill-table th:nth-child(5) { width: 5rem; }

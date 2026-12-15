@@ -112,6 +112,19 @@
   border-radius: 8px;
 }
 
+.floating-menu-item > svg { flex: none; }
+.floating-menu-item small {
+  display: block;
+  font-size: .78rem;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.floating-menu-item:has(small) { color: var(--text); font-weight: 600; }
+.floating-menu { --menu-start: 0 -3px; }
+.floating-menu[data-side=top] { --menu-start: 0 3px; }
+.floating-menu[data-side=right] { --menu-start: -3px 0; }
+.floating-menu[data-side=left] { --menu-start: 3px 0; }
+
 .desktop-workspace .pane-outline-list[data-overlay=true],
 .desktop-workspace .sidebar-flyout > .sidebar {
   border-start-end-radius: var(--arm-overlay-radius);
@@ -186,10 +199,29 @@
 }
 
 @media (prefers-contrast: no-preference) and (forced-colors: none) {
-  :root[data-motion=light] :is(.floating-menu, .shortcut-help)[data-ready=true],
+  :root[data-motion=light] .floating-menu[data-ready=true] {
+    animation: arm-menu-enter var(--motion-duration) cubic-bezier(.2,.75,.3,1);
+  }
+  :root[data-motion=light] .shortcut-help[data-ready=true],
   :root[data-motion=light] .desktop-workspace :is(.modal, .library-detail-drawer, .workspace-help, .pane-outline-list[data-overlay=true], .settings-shell[data-narrow=true] .settings-navigation, .sidebar-flyout > .sidebar) {
     animation: arm-anchored-panel-enter var(--motion-duration) ease-out;
   }
+}
+
+@keyframes arm-menu-enter {
+  from { translate: var(--menu-start); opacity: .9; }
+  to { translate: 0 0; opacity: 1; }
+}
+
+:root[data-motion=light] .floating-menu-item,
+:root[data-motion=light] .desktop-workspace :is(.dashboard-metric, .library-card, .segmented button) {
+  transition: background-color var(--motion-duration) ease, border-color var(--motion-duration) ease;
+}
+:root[data-motion=light] .desktop-workspace .dashboard-metric-arrow {
+  transition: translate var(--motion-duration) ease-out;
+}
+:root[data-motion=light] .desktop-workspace .dashboard-metric:is(:hover,:focus-visible) .dashboard-metric-arrow {
+  translate: 2px 0;
 }
 
 :root[data-motion=light] .desktop-workspace .settings-navigation-toggle > svg {

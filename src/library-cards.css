@@ -9,29 +9,30 @@
 .library-card:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .library-card-header{display:flex;align-items:flex-start;gap:.65rem;min-width:0}
 .library-card .library-card-favorite{flex:0 0 auto;width:1.8rem;min-height:1.8rem;padding:.25rem;color:var(--text-secondary)}
-.library-card-favorite.active{color:var(--accent)}
+.library-card .library-card-favorite.active{color:var(--warn)}
+.library-card-favorite.active>svg{fill-opacity:.2}
 .library-card-name{flex:1;min-width:0;padding:.1rem 0;background:transparent;border:0;text-align:left;cursor:pointer;color:var(--text);font:inherit;line-height:1.4}
 .library-card-name>strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:1.0625rem;font-weight:650;overflow-wrap:anywhere}
 .library-card-name:hover>strong{text-decoration:underline;text-underline-offset:3px}
-.library-card-description{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:.4rem 0 0;color:var(--text);font-size:.9375rem;line-height:1.55;overflow-wrap:anywhere}
-.library-card-labels{display:flex;flex-wrap:wrap;gap:.4rem .65rem;align-items:center;margin-top:.65rem;min-width:0}
-.library-card-labels>.category-chip{border:0;border-radius:4px;padding:.15rem .45rem;font-size:.8125rem}
+.library-card-description{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:.55rem 0 0;color:var(--text-secondary);font-size:.875rem;line-height:1.55;overflow-wrap:anywhere}
+.library-card-labels{display:flex;flex-wrap:wrap;gap:.4rem .65rem;align-items:center;margin-top:.35rem;min-width:0}
+.library-card-labels>.category-chip{border-radius:6px;padding:.1rem .4rem;font-size:.8125rem}
 .library-card-status{display:inline-flex;align-items:center;gap:.35rem;min-width:0;font-size:.8125rem;line-height:1.45;color:var(--text-secondary);overflow-wrap:anywhere}
 .library-card-status::before{content:'';flex:none;width:.375rem;height:.375rem;border-radius:50%;background:var(--status-color,var(--text-secondary))}
 .library-card-status.green{--status-color:var(--good)}
 .library-card-status.amber{--status-color:var(--warn)}
 .library-card-status.red{--status-color:var(--bad)}
 .library-card-status.blue{--status-color:var(--info)}
-.library-card-footer{display:flex;flex-direction:column;gap:.35rem;margin-top:auto;padding-top:.8rem;min-width:0}
+.library-card-footer{display:flex;flex-direction:column;gap:.45rem;margin-top:auto;padding-top:.6rem;min-width:0}
 .library-card-source{display:flex;align-items:center;gap:.4rem;min-width:0;font-size:.8125rem;color:var(--text-secondary)}
 .library-card-source>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .library-card-source .source-path-link{min-width:0;flex:1;color:var(--text-secondary)}
 .library-card-source .source-path-link.local-source-link{margin-top:0}
 .library-card-source .source-path-link.is-icon{flex:none}
 .library-card-source :is(.origin-repo,.origin-local){max-width:100%;font-size:.8125rem}
-.library-card-metadata{display:flex;align-items:center;flex-wrap:wrap;gap:.2rem .65rem;font-size:.8125rem;line-height:1.5;color:var(--text-secondary)}
+.library-card-metadata{display:flex;align-items:center;flex-wrap:wrap;min-width:0;max-width:100%;gap:.2rem .5rem;font-size:.8125rem;line-height:1.5;color:var(--text-secondary);font-variant-numeric:tabular-nums}
 .library-card-version{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.library-card-bottom{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:.35rem .6rem;border-top:1px solid var(--line);padding-top:.5rem;margin-top:.2rem;min-width:0}
+.library-card-bottom{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem .6rem;border-top:1px solid var(--line);padding-top:.4rem;min-width:0}
 .library-card-selection{display:flex;align-items:center;gap:.25rem;min-height:var(--control-height,34px);flex:none}
 .library-card-selection>input[type=checkbox]{margin:0 .2rem}
 .library-card-selection>.skill-drag-handle{width:1.75rem;min-height:1.75rem;padding:.25rem;cursor:grab;color:var(--text-secondary)}

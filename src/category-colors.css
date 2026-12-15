@@ -13,6 +13,14 @@
 .category-panel .category-select>.category-color-dot{flex:0 0 .6rem;width:.6rem;height:.6rem;min-width:.6rem;margin-inline:calc((15px - .6rem)/2)}
 .category-chip{display:inline-flex;align-items:center;gap:.4rem;min-width:0;max-width:100%;padding:.2rem .5rem;border:1px solid var(--category-color,var(--control-line));border-radius:5px;background:var(--category-fill,var(--neutral-bg));color:var(--category-ink,var(--text));font-size:.875rem;line-height:1.45;font-weight:550;vertical-align:middle}
 .category-chip>span:last-child{min-width:0;overflow-wrap:anywhere}
+/* Keep picker swatches and dots solid. In the dark workspace, let names lead. */
+@media (forced-colors:none) and (prefers-contrast:no-preference){
+  :root[data-theme=dark] .category-chip[data-category-color]{
+    color:color-mix(in srgb,var(--category-fill) 65%,white);
+    background:color-mix(in srgb,var(--category-fill) 16%,#11141b);
+    border-color:color-mix(in srgb,var(--category-fill) 55%,#11141b)
+  }
+}
 .category-color-picker{margin:0;padding:0;border:0;min-width:0}
 .category-color-picker>legend{padding:0;margin-bottom:.5rem;color:var(--text);font-weight:600;font-size:.9375rem}
 .category-color-picker>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(5.5rem,1fr));gap:.4rem}

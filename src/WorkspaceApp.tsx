@@ -9,7 +9,7 @@ import { CheckControl } from './CheckControl';
 import { createHomePane, localHistoryPane, reorderWorkspacePanes, type PaneNavigationPatch, type WorkspaceNavigation, type WorkspacePane, type ScreenPoint, type PaneTaskBadge } from './workspace';
 import { WorkspaceSessionContext, type PaneFocusNavigation, type SessionBridge, type SessionDraft } from './session';
 import './session.css';
-import { isStaleReadSnapshot } from './snapshot-clock';
+import { isStaleReadSnapshot, reuseSkillRows } from './snapshot-clock';
 import { acknowledgeCloseRound, bridgeMessage, pendingCloseRound, readCloseBounds, RecoverableSubscription, retryBridgeRead, shouldPollWorkspace } from './bridge-recovery';
 import type { StartupStatus } from './startup';
 import type { MaintenanceState } from './MaintenanceSettings';
@@ -131,7 +131,12 @@ export default function WorkspaceApp({ startup = { basicMode: false } }: { start
     readGeneration.current = next.readGeneration;
     maintenanceSignature.current = signature;
     acceptedMaintenance.current = next.maintenance;
-    managerRevision.current = revision; setManagerSnapshot(next);
+    managerRevision.current = revision;
+    const rows = next.skills;
+    setManagerSnapshot((previous: unknown) => {
+      const skills = reuseSkillRows((previous as { skills?: unknown[] } | undefined)?.skills, rows);
+      return skills === rows ? next : { ...next, skills };
+    });
     return false;
   }, [basicMode]);
   const refreshState = useCallback(() => {

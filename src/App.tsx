@@ -607,7 +607,6 @@ export default function SessionApp() {
   const modalOpen = useRef(false);
   modalOpen.current = !!modal;
   useEffect(() => { setModalError(''); }, [modal?.kind]);
-  const [addMenu, setAddMenu] = useState(false);
   const localImportDraft = useRef<LocalImportDraft | undefined>(seed('localImportDraft', undefined));
   const skillRelocationDraft = useRef<SkillRelocationDraft | undefined>(seed('skillRelocationDraft', undefined));
   const [scanPath, setScanPath] = useState(seed('scanPath', ''));
@@ -1471,6 +1470,12 @@ export default function SessionApp() {
     const anchor = event.currentTarget;
     setFloatingMenu(previous => previous?.id === menu.id ? null : { ...menu, anchor, last: 'key' in event && event.key === 'ArrowUp' });
   }
+  function openAddMenu(event: React.MouseEvent<HTMLButtonElement> | React.KeyboardEvent<HTMLButtonElement>) {
+    menuToggle(event, { id: 'add-skill', label: '添加 Skill', items: [
+      { id: 'local', label: <><FolderOpen size={17} /><span>添加本地目录<small>直接读取原位置</small></span></>, action: () => setModal({ kind: 'local' }) },
+      { id: 'github', label: <><Github size={17} /><span>添加 GitHub 来源<small>读取仓库与说明</small></span></>, action: () => setModal({ kind: 'github' }) },
+    ] });
+  }
   function skillManagementItems(skill: Skill) {
     const disabled = busy || basicMode || !ready || !session.owned || session.closing;
     return [
@@ -1893,7 +1898,7 @@ export default function SessionApp() {
         <div className="sidebar-top"><div className="brand"><span className="brand-icon brand-artwork" aria-hidden="true" /><div><strong className="brand-title" title="Agent 资源管理器"><span>Agent</span>{' '}<span>资源管理器</span></strong></div></div></div>
 
         <nav aria-label="主要导航">
-          {([{ id: 'dashboard', label: '总览', icon: <LayoutGrid size={19} /> }, { id: 'resources', label: '全部资源', icon: <LayoutPanelLeft size={19} /> }, { id: 'skills', label: 'Skills', icon: <Box size={19} />, count: state.skills.length }, { id: 'tools', label: '工具', icon: <Layers3 size={19} /> }, { id: 'changes', label: '变化', icon: <ArrowLeftRight size={19} />, count: navigationCounts.attentionCount || undefined }, { id: 'clients', label: '客户端', icon: <Monitor size={19} /> }, { id: 'settings', label: '设置', icon: <Settings2 size={19} /> }] as const).map(item => <button key={item.id} title={item.label} aria-label={item.label} aria-current={view === item.id ? 'page' : undefined} className={`nav-item ${view === item.id ? 'active' : ''}`} onClick={() => { setView(item.id); setAddMenu(false); setSidebarFlyout(false); if (!sessionRef.current.active) sessionRef.current.goHome(item.id); }}>{item.icon}<span>{item.label}</span>{'count' in item && item.count !== undefined && <span className="nav-count">{item.count}</span>}</button>)}
+          {([{ id: 'dashboard', label: '总览', icon: <LayoutGrid size={19} /> }, { id: 'resources', label: '全部资源', icon: <LayoutPanelLeft size={19} /> }, { id: 'skills', label: 'Skills', icon: <Box size={19} />, count: state.skills.length }, { id: 'tools', label: '工具', icon: <Layers3 size={19} /> }, { id: 'changes', label: '变化', icon: <ArrowLeftRight size={19} />, count: navigationCounts.attentionCount || undefined }, { id: 'clients', label: '客户端', icon: <Monitor size={19} /> }, { id: 'settings', label: '设置', icon: <Settings2 size={19} /> }] as const).map(item => <button key={item.id} title={item.label} aria-label={item.label} aria-current={view === item.id ? 'page' : undefined} className={`nav-item ${view === item.id ? 'active' : ''}`} onClick={() => { setView(item.id); setSidebarFlyout(false); if (!sessionRef.current.active) sessionRef.current.goHome(item.id); }}>{item.icon}<span>{item.label}</span>{'count' in item && item.count !== undefined && <span className="nav-count">{item.count}</span>}</button>)}
         </nav>
         <button className="icon-button category-rail-toggle" title="打开分类" aria-label="打开分类" aria-expanded={sidebarFlyout} onClick={() => setSidebarFlyout(value => !value)} onDragEnter={event => { if (event.dataTransfer.types.includes('application/x-skill-manager-skills')) { clearTimeout(dragCategoryTimer.current); dragCategoryTimer.current = setTimeout(() => setSidebarFlyout(true), 350); } }} onDragOver={event => { if (event.dataTransfer.types.includes('application/x-skill-manager-skills')) event.preventDefault(); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) clearTimeout(dragCategoryTimer.current); }}><Folder size={20} /></button>
         {categoryPanel}
@@ -1907,7 +1912,22 @@ export default function SessionApp() {
   return <div ref={paneRoot} data-session-pane={pane.id} data-read-generation={state.readGeneration ?? 'unknown'} className="app-shell workspace-home-content" style={{ '--workspace-sidebar-expansion': `${compactSidebar ? 0 : Math.max(0, expandedSidebarWidth - 72)}px` } as React.CSSProperties}>
     {session.sidebarHost ? createPortal(sidebar, session.sidebarHost) : sidebar}
     <main className="main" data-view={view} data-pane-scroll onScroll={event => { if (!homeRestorePending.current && event.currentTarget.clientHeight > 0) saveScroll(event.currentTarget.scrollTop); }}>
-      <header className="page-header"><div className="page-title-group"><h1>{title}</h1>{view === 'skills' && <div className="library-summary"><span><span className="summary-number">{state.skills.length}</span> 全部 Skill</span><span title="已有本地运行目录的 Skill，包含已关联项"><Folder size={15} /><strong>{libraryTotals.local}</strong> 本地</span><span title="已登记的 GitHub Skill 条目，包含已关联项"><Github size={15} /><strong>{libraryTotals.github}</strong> 远端 Skill</span><span title="同时具有本地目录与 GitHub 来源"><Link2 size={15} /><strong>{libraryTotals.linked}</strong> 已关联</span><span className="repository-total" title="按仓库地址去重统计，不是 Skill 数量"><GitBranch size={15} /><strong>{libraryTotals.repositories}</strong> GitHub 仓库</span></div>}</div><div className="header-actions">{commandPalette}{(view === 'skills' || view === 'changes') && <Button disabled={busy || !state.skills.length} onClick={() => void auditSkills()}><ShieldCheck size={15} />核对运行依赖</Button>}{view === 'skills' && <div className="add-menu"><Button variant="primary" onClick={() => setAddMenu(!addMenu)} disabled={busy}><Plus size={17} />添加 Skill</Button>{addMenu && <><button className="menu-dismiss" aria-label="关闭添加菜单" onClick={() => setAddMenu(false)} /><div className="dropdown"><button onClick={() => { setModal({ kind: 'local' }); setAddMenu(false); }}><FolderOpen size={17} /><span>添加本地目录<small>直接读取原位置</small></span></button><button onClick={() => { setModal({ kind: 'github' }); setAddMenu(false); }}><Github size={17} /><span>添加 GitHub 来源<small>读取仓库与说明</small></span></button></div></>}</div>}</div></header>
+      <header className="page-header">
+        <div className="page-title-group"><h1>{title}</h1></div>
+        <div className="header-actions">
+          {commandPalette}
+          {(view === 'skills' || view === 'changes') && <Button disabled={busy || !state.skills.length} onClick={() => void auditSkills()}><ShieldCheck size={15} />核对运行依赖</Button>}
+          {view === 'skills' && <Button variant="primary" aria-haspopup="menu" aria-expanded={floatingMenu?.id === 'add-skill'}
+            onClick={openAddMenu} onKeyDown={openAddMenu} disabled={busy}><Plus size={17} />添加 Skill<ChevronDown size={14} /></Button>}
+        </div>
+        {view === 'skills' && <div className="library-summary">
+          <span><span className="summary-number">{state.skills.length}</span> <span>全部<span className="summary-context"> Skill</span></span></span>
+          <span title="已有本地运行目录的 Skill，包含已关联项"><Folder size={15} /><strong>{libraryTotals.local}</strong> 本地</span>
+          <span title="已登记的 GitHub Skill 条目，包含已关联项"><Github size={15} /><strong>{libraryTotals.github}</strong> <span>远端<span className="summary-context"> Skill</span></span></span>
+          <span title="同时具有本地目录与 GitHub 来源"><Link2 size={15} /><strong>{libraryTotals.linked}</strong> 已关联</span>
+          <span className="repository-total" title="按 GitHub 仓库地址去重统计，不是 Skill 数量"><GitBranch size={15} /><strong>{libraryTotals.repositories}</strong> <span><span className="summary-context">GitHub </span>仓库</span></span>
+        </div>}
+      </header>
       {management.error && <div className="management-data-error" role="alert">个人管理信息读取失败，已有显示仍保留。<button className="button" disabled={management.loading} onClick={() => void readManagementData().catch(() => undefined)}>重新读取</button></div>}
       {notices[0] && <WorkspaceFeedback message={notices[0].message} tone={notices[0].tone} onDismiss={() => setNotices(previous => previous.slice(1))} onOpenHistory={() => sessionRef.current.openHistory()} />}
       {!detailVisible && transferResult && <TransferNotice result={transferResult} onClose={() => setTransferResult(null)} />}
@@ -1948,7 +1968,14 @@ export default function SessionApp() {
                   librarySearchInput.current?.focus({ preventScroll: true });
                 }}><X size={15} /></button>}
               </div>
-              <div className="segmented library-mode" aria-label="技能库视图"><button className={libraryMode === 'list' ? 'selected' : ''} aria-pressed={libraryMode === 'list'} disabled={busy} onClick={() => void saveLibraryPreference({ libraryMode: 'list' })}><List size={16} />列表</button><button className={libraryMode === 'cards' ? 'selected' : ''} aria-pressed={libraryMode === 'cards'} disabled={busy} onClick={() => void saveLibraryPreference({ libraryMode: 'cards' })}><LayoutGrid size={16} />卡片</button><button className={libraryMode === 'details' ? 'selected' : ''} aria-pressed={libraryMode === 'details'} disabled={busy} onClick={() => void saveLibraryPreference({ libraryMode: 'details' })}><LayoutPanelLeft size={16} />详情</button></div></div>
+              <div className="segmented library-mode" aria-label="技能库视图">
+                {([{ id: 'list', label: '列表', Icon: List }, { id: 'cards', label: '卡片', Icon: LayoutGrid }, { id: 'details', label: '详情', Icon: LayoutPanelLeft }] as const).map(({ id, label, Icon }) =>
+                  <button key={id} className={libraryMode === id ? 'selected' : ''} aria-label={label} title={label}
+                    aria-pressed={libraryMode === id} disabled={busy} onClick={() => void saveLibraryPreference({ libraryMode: id })}>
+                    <Icon size={16} /><span>{label}</span>
+                  </button>)}
+              </div>
+            </div>
             <div className="library-filter-row"><div className="segmented source-filters" aria-label="来源筛选">{([{ id: 'all', label: '全部' }, { id: 'local', label: '本地' }, { id: 'github', label: 'GitHub' }, { id: 'linked', label: '已关联' }] as const).map(item => <button key={item.id} className={filter === item.id ? 'selected' : ''} aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>{item.label}</button>)}</div><label className="compact-select"><span>状态</span><select aria-label="按状态筛选" value={statusFilter} onChange={event => setStatusFilter(event.target.value as LibraryStatusFilter)}>{statusOptions.map(option => <option key={option.value} value={option.value}>{option.label} ({option.count})</option>)}</select></label><label className="compact-select library-sort"><span>排序</span><select aria-label="Skill 排序" value={librarySort} disabled={busy} onChange={event => void saveLibraryPreference({ librarySort: event.target.value as LibrarySort })}><option value="name">名称 A–Z</option><option value="status">状态优先</option><option value="checked">最近检查</option></select></label>{libraryFacetActive && <button className="text-button clear-filters" onClick={clearLibraryFilters}><X size={13} />清除筛选</button>}</div>
             <div className="library-selection-bar">
               {(libraryNoMatches || ready && matching.length > 0 && libraryMode !== 'details') && <span role="status"

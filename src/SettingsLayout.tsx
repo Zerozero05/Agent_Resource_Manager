@@ -17,6 +17,9 @@ export function SettingsLayout({ paneId, expanded, onExpandedChange, activeSecti
 }) {
   const current = SETTINGS_SECTIONS[activeSection];
   const [narrow, setNarrow] = useState(false);
+  const [overlayOpen, setOverlayOpen] = useState(expanded);
+  // A visible desktop column must not turn into a popup over the active field.
+  const visible = narrow ? overlayOpen : expanded;
   const shell = useRef<HTMLElement>(null), navigation = useRef<HTMLElement>(null), controls = useRef<HTMLElement>(null), toggle = useRef<HTMLButtonElement>(null);
   const directory = useRef<HTMLDivElement>(null);
   const navigationId = useId(), scrollPositions = useRef(new Map<SettingsSectionKey, number>()), previousSection = useRef(activeSection);
@@ -25,14 +28,22 @@ export function SettingsLayout({ paneId, expanded, onExpandedChange, activeSecti
     const root = shell.current, nav = navigation.current, header = controls.current;
     const scroll = root?.closest<HTMLElement>('[data-pane-scroll]');
     if (!root || !nav || !header || !scroll) return;
-    let frame = 0;
+    let frame = 0, wasWide = false;
     const measure = () => {
       const padding = Number.parseFloat(getComputedStyle(scroll).paddingTop) || 0;
       root.style.setProperty('--settings-scroll-padding', `${padding}px`);
       root.style.setProperty('--settings-navigation-height', `${header.offsetHeight}px`);
       root.style.setProperty('--settings-viewport-height', `${scroll.clientHeight}px`);
       root.dataset.navigationFits = String(nav.offsetHeight + header.offsetHeight + 16 <= scroll.clientHeight - padding * 2);
-      if (root.clientWidth > 0) setNarrow(root.clientWidth < 720);
+      if (root.clientWidth > 0) {
+        const compact = root.clientWidth < 720;
+        if (compact && wasWide) {
+          if (nav.contains(document.activeElement)) toggle.current?.focus({ preventScroll: true });
+          setOverlayOpen(false);
+        }
+        wasWide = !compact;
+        setNarrow(compact);
+      }
     };
     const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure); };
     const resize = new ResizeObserver(schedule); resize.observe(root); resize.observe(scroll); resize.observe(nav); resize.observe(header);
@@ -53,16 +64,16 @@ export function SettingsLayout({ paneId, expanded, onExpandedChange, activeSecti
   }, [activeSection]);
 
   useEffect(() => {
-    if (!narrow || !expanded) return;
+    if (!narrow || !overlayOpen) return;
     const dismissOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !directory.current?.contains(event.target)) onExpandedChange(false);
+      if (event.target instanceof Node && !directory.current?.contains(event.target)) setOverlayOpen(false);
     };
     document.addEventListener('pointerdown', dismissOutside, true);
     return () => document.removeEventListener('pointerdown', dismissOutside, true);
-  }, [narrow, expanded, onExpandedChange]);
+  }, [narrow, overlayOpen]);
 
   function dismissDirectory() {
-    onExpandedChange(false);
+    setOverlayOpen(false);
     toggle.current?.focus({ preventScroll: true });
   }
 
@@ -74,23 +85,23 @@ export function SettingsLayout({ paneId, expanded, onExpandedChange, activeSecti
   }
 
   return <SettingsContext.Provider value={{ paneId, activeSection }}>
-    <section ref={shell} className="settings-shell" data-narrow={narrow || undefined} data-expanded={expanded} aria-label="偏好设置">
+    <section ref={shell} className="settings-shell" data-narrow={narrow || undefined} data-expanded={visible} aria-label="偏好设置">
       <div ref={directory} className="settings-directory" data-pane-sticky={narrow ? '' : undefined} onKeyDown={event => {
-        if (event.key !== 'Escape' || !narrow || !expanded) return;
+        if (event.key !== 'Escape' || !narrow || !overlayOpen) return;
         event.preventDefault();
         event.stopPropagation();
         dismissDirectory();
       }} onBlur={event => {
-        if (narrow && expanded && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) onExpandedChange(false);
+        if (narrow && overlayOpen && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOverlayOpen(false);
       }}>
         <header ref={controls} className="settings-navigation-heading" data-pane-sticky={narrow ? undefined : ''}>
-          <button ref={toggle} type="button" className="settings-navigation-toggle" aria-label={`设置分类：${current.title}`} title={expanded ? '收起设置分类' : '展开设置分类'} aria-expanded={expanded} aria-controls={navigationId} onClick={() => onExpandedChange(!expanded)}>
-            <span><ListTree size={16} aria-hidden="true" />{expanded && !narrow ? '设置分类' : current.title}</span>
+          <button ref={toggle} type="button" className="settings-navigation-toggle" aria-label={`设置分类：${current.title}`} title={visible ? '收起设置分类' : '展开设置分类'} aria-expanded={visible} aria-controls={navigationId} onClick={() => narrow ? setOverlayOpen(!overlayOpen) : onExpandedChange(!expanded)}>
+            <span><ListTree size={16} aria-hidden="true" />{visible && !narrow ? '设置分类' : current.title}</span>
             <ChevronDown size={15} aria-hidden="true" />
           </button>
         </header>
-        <aside ref={navigation} className="settings-navigation" hidden={!expanded}>
-          <nav id={navigationId} className="settings-navigation-items" aria-label="设置分类" hidden={!expanded} inert={!expanded}>
+        <aside ref={navigation} className="settings-navigation" hidden={!visible}>
+          <nav id={navigationId} className="settings-navigation-items" aria-label="设置分类" hidden={!visible} inert={!visible}>
             {SETTINGS_GROUPS.map(group => <div className="settings-navigation-group" role="group" aria-label={group.title} key={group.title}>
               <span className="settings-navigation-group-title" aria-hidden="true">{group.title}</span>
               {group.sections.map(key => {

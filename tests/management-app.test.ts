@@ -396,6 +396,24 @@ test('workbench receives the exact client Skill scope from a detail and can expl
   assert.equal(JSON.stringify(f.state), f.original);
 });
 
+test('Add Skill opens either source from the keyboard and Escape restores the trigger', async () => {
+  const f = await fixture({});
+  const trigger = f.pane().querySelector<HTMLButtonElement>('.page-header [aria-haspopup="menu"]')!;
+  const press = async (key: string) => {
+    await act(async () => { document.activeElement!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+  };
+  trigger.focus();
+  await press('ArrowUp');
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  assert.match(document.activeElement!.textContent!, /添加 GitHub 来源/);
+  await press('Home');
+  assert.match(document.activeElement!.textContent!, /添加本地目录/);
+  await press('Escape');
+  assert.equal(document.activeElement, trigger);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(document.querySelector('[role="menu"]'), null);
+});
+
 for (const mode of ['list', 'cards']) test(`Skill ${mode} opens one client control per skill and scopes management by exact identity`, async () => {
   const current = snapshot();
   const state = { ...current, skills: current.skills.map(skill => ({ ...skill, displayName: '重名' })), settings: { ...current.settings, libraryMode: mode }, connections: [

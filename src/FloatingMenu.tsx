@@ -7,23 +7,31 @@ export type OpenMenu = { id: string; anchor: HTMLElement; label: string; items: 
 /** A single portalled menu avoids clipping and never changes the sidebar layout. */
 export function FloatingMenu({ menu, onClose }: { menu: OpenMenu; onClose: (restoreFocus?: boolean) => void }) {
   const panel = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState({ left: 0, top: 0, maxHeight: 400, ready: false });
+  const [position, setPosition] = useState({ left: 0, top: 0, maxHeight: 400, ready: false, side: 'bottom' });
   useLayoutEffect(() => {
     const node = panel.current;
     if (!node) return;
     const zoom = Number(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1;
     const anchor = menu.anchor.getBoundingClientRect();
     const width = node.getBoundingClientRect().width / zoom;
-    const height = node.getBoundingClientRect().height / zoom;
+    // Include the full scrollable content, even on first render with a height cap.
+    const height = node.scrollHeight + node.offsetHeight - node.clientHeight;
     const viewportWidth = window.innerWidth / zoom, viewportHeight = window.innerHeight / zoom;
     const gap = 6, margin = 8;
-    let left = menu.side === 'right' ? anchor.right / zoom + gap : anchor.left / zoom;
-    let top = menu.side === 'right' ? anchor.top / zoom : anchor.bottom / zoom + gap;
-    if (left + width > viewportWidth - margin && menu.side === 'right') left = anchor.left / zoom - width - gap;
-    left = Math.max(margin, Math.min(left, viewportWidth - width - margin));
-    if (top + height > viewportHeight - margin) top = menu.side === 'right' ? viewportHeight - height - margin : anchor.top / zoom - height - gap;
-    top = Math.max(margin, top);
-    setPosition({ left, top, maxHeight: Math.max(80, viewportHeight - top - margin), ready: true });
+    const right = anchor.right / zoom + gap, left = anchor.left / zoom - width - gap;
+    const above = anchor.top / zoom - gap - margin;
+    const below = viewportHeight - margin - anchor.bottom / zoom - gap;
+    const beside = menu.side === 'right' && (right + width <= viewportWidth - margin || left >= margin);
+    const up = !beside && height > below && above > below;
+    const maxHeight = Math.max(0, beside ? viewportHeight - 2 * margin : up ? above : below);
+    const side = beside ? (right + width <= viewportWidth - margin ? 'right' : 'left') : up ? 'top' : 'bottom';
+    const x = anchor.left / zoom + width <= viewportWidth - margin ? anchor.left / zoom : anchor.right / zoom - width;
+    const y = up ? anchor.top / zoom - gap - Math.min(height, maxHeight) : anchor.bottom / zoom + gap;
+    setPosition({
+      left: beside ? (side === 'right' ? right : left) : Math.max(margin, Math.min(x, viewportWidth - margin - width)),
+      top: beside ? Math.max(margin, Math.min(anchor.top / zoom, viewportHeight - margin - height)) : Math.max(margin, y),
+      maxHeight, side, ready: true,
+    });
     const outside = (event: PointerEvent) => {
       if (!node.contains(event.target as Node) && !menu.anchor.contains(event.target as Node)) onClose(false);
     };
@@ -49,7 +57,7 @@ export function FloatingMenu({ menu, onClose }: { menu: OpenMenu; onClose: (rest
     (menu.last ? items.at(-1) : items[0])?.focus({ preventScroll: true });
     if (menu.last && panel.current) panel.current.scrollTop = panel.current.scrollHeight;
   }, [menu, position.ready]);
-  return createPortal(<div ref={panel} className="floating-menu" role="menu" aria-label={menu.label} data-ready={position.ready || undefined} style={{ position: 'fixed', left: position.left, top: position.top, maxHeight: position.maxHeight, visibility: position.ready ? 'visible' : 'hidden' }} onKeyDown={event => {
+  return createPortal(<div ref={panel} className="floating-menu" role="menu" aria-label={menu.label} data-side={position.side} data-ready={position.ready || undefined} style={{ position: 'fixed', left: position.left, top: position.top, maxHeight: position.maxHeight, visibility: position.ready ? 'visible' : 'hidden' }} onKeyDown={event => {
     const items = Array.from(panel.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') || []);
     const index = items.indexOf(document.activeElement as HTMLButtonElement);
     if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
