@@ -14,7 +14,7 @@ $report = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'arm-r
 $exe = (Resolve-Path -LiteralPath 'src-tauri\target\release\agent-resource-manager.exe').ProviderPath
 $manifest = [ordered]@{
     status = 'running'
-    parent = (git rev-parse HEAD^)
+    parent = (git rev-parse HEAD~2)
     head = $env:GITHUB_SHA
     build = 'diagnostic-only'
     sha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
@@ -87,7 +87,7 @@ try {
                 foreach ($stage in $stages) {
                     $file = Join-Path $fixture "probe-$stage.json"
                     if ($seen.ContainsKey($stage) -or -not (Test-Path -LiteralPath $file)) { continue }
-                    $record = Get-Content -Raw -LiteralPath $file -Encoding UTF8 | ConvertFrom-Json
+                    $record = Get-Content -Raw -LiteralPath $file -Encoding UTF8 | ConvertFrom-Json -DateKind String
                     if ($record.pid -ne $owner.Id -or $record.variant -cne $variant -or $record.stage -cne $stage -or $record.heap.usedSize -le 0 -or $record.dom.nodes -le 0 -or $record.tabs -ne 1 -or $record.rows -ne 20) {
                         throw 'Incomplete or mismatched sample.'
                     }
