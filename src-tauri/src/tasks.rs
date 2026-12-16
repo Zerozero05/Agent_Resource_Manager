@@ -959,7 +959,13 @@ impl TaskSystem {
         dispatch: Dispatch,
     ) -> Result<Option<Value>, String> {
         Ok(Some(match request["action"].as_str().unwrap_or_default() {
-            "get_state" => self.snapshot()?,
+            "get_state" => {
+                let state = self.snapshot()?;
+                match request["skillRowsDigest"].as_str() {
+                    Some(known) => check_columns::workspace_read(state, known),
+                    None => state,
+                }
+            }
             "get_content_cache_stats" => {
                 if request
                     .as_object()
@@ -4258,6 +4264,92 @@ mod tests {
             })
             .collect();
         json!({"checkSummary":{"changed":true}, "skills":skills,"other":{"extra":[false,null]}})
+    }
+
+    #[test]
+    fn workspace_read_compacts_only_unchanged_catalogs_and_keeps_live_state() {
+        let (_dir, service) = fixture();
+        let get = |request| service.execute(request, crate::dispatch).unwrap();
+        let full = || get(json!({"action":"get_state"}));
+        let read = |digest: &str| get(json!({"action":"get_state","skillRowsDigest":digest}));
+        assert_eq!(read("")["skills"], full()["skills"]);
+        {
+            let mut manager = service.manager.lock().unwrap();
+            manager.state.skills = (0..1000)
+                .map(|i| {
+                    json!({
+                        "id":format!("skill-{i}"), "name":format!("Skill {i}"),
+                        "description":"数学与英语 mixed text".repeat(16),
+                        "runtimeFiles":["SKILL.md"], "runtimeAudit":{"status":"verified"},
+                        "version":"1.2.3", "lastChecked":"before", "lastLocalCheckedAt":"before"
+                    })
+                })
+                .collect();
+        }
+        let first = read("");
+        let digest = first["skillRowsDigest"].as_str().unwrap();
+        assert_eq!(digest.len(), 64);
+        assert!(full().get("skillRowsDigest").is_none());
+        {
+            let mut manager = service.manager.lock().unwrap();
+            manager.state.skills[99]["lastChecked"] = json!("now");
+            manager.state.skills[99]["lastLocalCheckedAt"] = json!("local");
+            manager.state.check_summary = json!({"changed":true});
+        }
+        let compact = read(digest);
+        assert_eq!(compact["skillRowsDigest"], digest);
+        assert!(compact.get("skills").is_none());
+        assert_eq!(
+            compact["skillTimes"][99],
+            json!(["skill-99", "now", "local"])
+        );
+        let current = full();
+        let bytes = |data: &Value| serde_json::to_vec(data).unwrap().len();
+        println!(
+            "1000 Skill workspace bytes: full={} compact={}",
+            bytes(&current),
+            bytes(&compact)
+        );
+        assert!(bytes(&compact) < bytes(&current) / 4);
+        let mut restored = compact;
+        restored.as_object_mut().unwrap().remove("skillRowsDigest");
+        let times = restored
+            .as_object_mut()
+            .unwrap()
+            .remove("skillTimes")
+            .unwrap();
+        restored["skills"] = first["skills"].clone();
+        for (row, time) in restored["skills"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .zip(times.as_array().unwrap())
+        {
+            assert_eq!(row["id"], time[0]);
+            row["lastChecked"] = time[1].clone();
+            row["lastLocalCheckedAt"] = time[2].clone();
+        }
+        assert_eq!(restored, current);
+        for change in 0..7 {
+            let base = read("");
+            let mut manager = service.manager.lock().unwrap();
+            let rows = &mut manager.state.skills;
+            match change {
+                0 => rows.swap(0, 1),
+                1 => rows[5]["runtimeAudit"]["status"] = json!("missing"),
+                2 => rows[3]["version"] = json!("2"),
+                3 => rows[0]["name"] = json!("renamed"),
+                4 => rows[6]["favorite"] = json!(true),
+                5 => {
+                    rows.pop();
+                }
+                _ => rows[0]["lastChecked"] = Value::Null,
+            }
+            drop(manager);
+            let next = read(base["skillRowsDigest"].as_str().unwrap());
+            assert!(next.get("skillTimes").is_none());
+            assert_eq!(next["skills"], full()["skills"]);
+        }
     }
 
     #[test]

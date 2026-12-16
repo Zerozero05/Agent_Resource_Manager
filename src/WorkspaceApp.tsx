@@ -9,7 +9,7 @@ import { CheckControl } from './CheckControl';
 import { createHomePane, localHistoryPane, reorderWorkspacePanes, type PaneNavigationPatch, type WorkspaceNavigation, type WorkspacePane, type ScreenPoint, type PaneTaskBadge } from './workspace';
 import { WorkspaceSessionContext, type PaneFocusNavigation, type SessionBridge, type SessionDraft } from './session';
 import './session.css';
-import { isStaleReadSnapshot, reuseSkillRows } from './snapshot-clock';
+import { isStaleReadSnapshot, readWorkspaceSnapshot, reuseSkillRows, type SkillReadBase } from './snapshot-clock';
 import { acknowledgeCloseRound, bridgeMessage, pendingCloseRound, readCloseBounds, RecoverableSubscription, retryBridgeRead, shouldPollWorkspace } from './bridge-recovery';
 import type { StartupStatus } from './startup';
 import type { MaintenanceState } from './MaintenanceSettings';
@@ -60,6 +60,7 @@ export default function WorkspaceApp({ startup = { basicMode: false } }: { start
     return new Map(skills?.map(skill => [skill.id, (aliases.get(skill.id) ?? skill.alias) || skill.displayName || skill.name]));
   }, [skills, skillAnnotations]);
   const managerRevision = useRef(-1);
+  const acceptedSkills = useRef<SkillReadBase | undefined>(undefined);
   const maintenanceSignature = useRef<string | undefined>(undefined);
   const acceptedMaintenance = useRef<MaintenanceState | undefined>(undefined);
   const pendingClockRead = useRef<Promise<void> | undefined>(undefined);
@@ -118,7 +119,7 @@ export default function WorkspaceApp({ startup = { basicMode: false } }: { start
     return promise;
   }, []);
   const applySnapshot = useCallback((value: unknown) => {
-    const next = value as { stateRevision?: number; readGeneration?: number | null; maintenance?: MaintenanceState; skills?: unknown[]; sources?: unknown[]; connections?: unknown[] };
+    const next = value as { stateRevision?: number; readGeneration?: number | null; maintenance?: MaintenanceState; skills?: unknown[]; skillRowsDigest?: string; sources?: unknown[]; connections?: unknown[] };
     if (!next || !Array.isArray(next.skills) || !Array.isArray(next.sources) || !Array.isArray(next.connections)) return false;
     const revision = next.stateRevision ?? 0;
     const signature = JSON.stringify(next.maintenance);
@@ -132,11 +133,9 @@ export default function WorkspaceApp({ startup = { basicMode: false } }: { start
     maintenanceSignature.current = signature;
     acceptedMaintenance.current = next.maintenance;
     managerRevision.current = revision;
-    const rows = next.skills;
-    setManagerSnapshot((previous: unknown) => {
-      const skills = reuseSkillRows((previous as { skills?: unknown[] } | undefined)?.skills, rows);
-      return skills === rows ? next : { ...next, skills };
-    });
+    const skills = reuseSkillRows(acceptedSkills.current?.skills, next.skills);
+    acceptedSkills.current = { skills, skillRowsDigest: next.skillRowsDigest };
+    setManagerSnapshot(skills === next.skills ? next : { ...next, skills });
     return false;
   }, [basicMode]);
   const refreshState = useCallback(() => {
@@ -149,7 +148,10 @@ export default function WorkspaceApp({ startup = { basicMode: false } }: { start
           // covers notifications received before it began.
           for (let attempt = 0; attempt < 2; attempt++) {
             read.requested = false;
-            const value = await retryBridgeRead(() => api('get_state'), { active: () => mounted.current });
+            const value = await retryBridgeRead(
+              () => readWorkspaceSnapshot(acceptedSkills.current, args => api('get_state', args)),
+              { active: () => mounted.current },
+            );
             if (!mounted.current || !applySnapshot(value)) break;
           }
         } while (mounted.current && read.requested);

@@ -30,7 +30,7 @@
 .library-card-source .source-path-link.local-source-link{margin-top:0}
 .library-card-source .source-path-link.is-icon{flex:none}
 .library-card-source :is(.origin-repo,.origin-local){max-width:100%;font-size:.8125rem}
-.library-card-metadata{display:flex;align-items:center;flex-wrap:wrap;min-width:0;max-width:100%;gap:.2rem .5rem;font-size:.8125rem;line-height:1.5;color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.library-card-metadata{display:flex;flex:1 1 7ch;align-items:center;flex-wrap:wrap;min-width:0;max-width:100%;gap:.2rem .5rem;font-size:.8125rem;line-height:1.5;color:var(--text-secondary);font-variant-numeric:tabular-nums}
 .library-card-version{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .library-card-bottom{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem .6rem;border-top:1px solid var(--line);padding-top:.4rem;min-width:0}
 .library-card-selection{display:flex;align-items:center;gap:.25rem;min-height:var(--control-height,34px);flex:none}

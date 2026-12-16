@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isStaleReadSnapshot, reuseSkillRows } from '../src/snapshot-clock.ts';
+import { isStaleReadSnapshot, readWorkspaceSnapshot, reuseSkillRows } from '../src/snapshot-clock.ts';
+
+test('a partial or malformed clock response is discarded and read once in full', async () => {
+  const skills = Array.from({ length: 512 }, (_, i) => ({ id: String(i) }));
+  const base = { skills, skillRowsDigest: 'a' };
+  const times = skills.map(row => [row.id, 'local', 'now']);
+  for (const invalid of [
+    { skillRowsDigest: 'b', skillTimes: times },
+    { skillRowsDigest: 'a', skillTimes: times.slice(1) },
+    { skillRowsDigest: 'a', skillTimes: [...times.slice(0, -1), ['511', null, 'now']] },
+  ]) {
+    const calls: unknown[] = [];
+    const value = await readWorkspaceSnapshot(base, async args => {
+      calls.push(args);
+      return calls.length === 1 ? invalid : base;
+    });
+    assert.equal(value, base);
+    assert.deepEqual(calls, [{ skillRowsDigest: 'a' }, {}]);
+  }
+});
 
 test('a late same-revision reply cannot restore an older credential cache namespace', () => {
   assert.equal(isStaleReadSnapshot({ stateRevision: 10, readGeneration: 2 }, 10, 3), true);

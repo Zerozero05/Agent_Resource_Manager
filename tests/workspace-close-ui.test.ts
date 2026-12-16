@@ -292,6 +292,38 @@ for (const paneStillOpen of [false, true]) {
   });
 }
 
+test('workspace uses the matching rows for check times and recovers from an invalid order', async () => {
+  const rows = Array.from({ length: 512 }, (_, i) => ({
+    id: String(i), name: 'Skill ' + i, lastChecked: 'before', lastLocalCheckedAt: 'old', nested: { version: 2 },
+  }));
+  const state = { skills: rows, skillRowsDigest: 'initial', sources: [], connections: [], settings: {}, stateRevision: 1, readGeneration: 4 };
+  const fixture = await mount(false, { snapshot: state });
+  const times = rows.map(row => [row.id, 'after', 'local']);
+  const compact = { skillTimes: times, skillRowsDigest: 'initial', sources: [], connections: [], settings: { marker: 'latest' }, stateRevision: 2, readGeneration: 4 };
+  const current = () => fixture.session().managerSnapshot as typeof state;
+  fixture.queueRead(() => compact);
+  await act(async () => fixture.completeCheck({ stateRevision: 2, readGeneration: 4 }));
+  assert.equal(fixture.calls.filter(call => call.action === 'get_state').at(-1)?.skillRowsDigest, 'initial');
+  assert.equal(current().skills.length, 512);
+  assert.deepEqual(current().skills[511], { ...rows[511], lastChecked: 'after', lastLocalCheckedAt: 'local' });
+  assert.equal(current().skills[511].nested, rows[511].nested);
+  assert.equal(rows[511].lastChecked, 'before');
+  assert.equal(fixture.session().managerSnapshot.settings?.marker, 'latest');
+  assert(!('skillTimes' in current()));
+  const changed = { ...state, stateRevision: 3, skillRowsDigest: 'new', skills: rows.slice().reverse() };
+  fixture.queueRead(() => ({ ...compact, skillTimes: times.slice().reverse(), stateRevision: 3 }));
+  fixture.setSnapshot(changed);
+  await act(async () => fixture.completeCheck({ stateRevision: 3, readGeneration: 4 }));
+  assert.deepEqual(fixture.calls.filter(call => call.action === 'get_state').slice(-2), [
+    { action: 'get_state', skillRowsDigest: 'initial' }, { action: 'get_state' },
+  ]);
+  assert.equal(current().skills[0].id, '511');
+  fixture.queueRead(() => ({ ...compact, stateRevision: 1 }));
+  await act(async () => fixture.completeCheck(null));
+  assert.equal(current().stateRevision, 3);
+  assert.equal(current().skillRowsDigest, 'new');
+});
+
 test('a completed check reuses already applied state and reads once after an omitted notification', async () => {
   const snapshot = (stateRevision: number, readGeneration: number) => ({
     stateRevision, readGeneration, skills: [], sources: [], connections: [], settings: {},

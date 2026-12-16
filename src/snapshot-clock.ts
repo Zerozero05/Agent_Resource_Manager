@@ -1,5 +1,29 @@
 type SnapshotClock = { stateRevision?: number; readGeneration?: number | null };
 
+export type SkillReadBase = { skills: unknown[]; skillRowsDigest?: string };
+
+/** A compact reply is relative to the exact read used to request it. */
+export async function readWorkspaceSnapshot(
+  base: SkillReadBase | undefined, read: (args: Record<string, unknown>) => Promise<unknown>,
+) {
+  if (!base || base.skills.length < 512) return read({});
+  const value = await read({ skillRowsDigest: base.skillRowsDigest ?? '' });
+  if (!value || typeof value !== 'object' || !('skillTimes' in value)) return value;
+  const { skillTimes, ...state } = value as { skillTimes: unknown; skillRowsDigest?: string };
+  if (!base.skillRowsDigest || state.skillRowsDigest !== base.skillRowsDigest ||
+      !Array.isArray(skillTimes) || skillTimes.length !== base.skills.length) return read({});
+  const skills = [];
+  for (let i = 0; i < skillTimes.length; i++) {
+    const row = base.skills[i] as { id: string; lastChecked?: string; lastLocalCheckedAt?: string };
+    const times = skillTimes[i];
+    if (!Array.isArray(times) || times.length !== 3 || typeof times[0] !== 'string' || times[0] !== row?.id ||
+        typeof times[1] !== 'string' || typeof times[2] !== 'string') return read({});
+    skills.push(times[1] === row.lastChecked && times[2] === row.lastLocalCheckedAt
+      ? row : { ...row, lastChecked: times[1], lastLocalCheckedAt: times[2] });
+  }
+  return { ...state, skills };
+}
+
 /** Transport generations advance independently of persisted state revisions. */
 export function isStaleReadSnapshot(next: SnapshotClock, revision: number, generation?: number) {
   return next.stateRevision !== undefined && next.stateRevision < revision

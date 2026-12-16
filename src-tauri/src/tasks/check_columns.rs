@@ -5,9 +5,11 @@ use super::{TaskResult, LARGE_TASK_RESULT_BYTES};
 use serde::ser::{SerializeMap, Serializer};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex, Weak};
 
 const TIMES: [&str; 2] = ["lastChecked", "lastLocalCheckedAt"];
+const MIN_ROWS: usize = 512;
 
 #[derive(Default)]
 pub(super) struct CheckColumns(Mutex<Weak<Vec<u8>>>);
@@ -38,12 +40,48 @@ impl Serialize for SkillRows<'_> {
     }
 }
 
+// Only workspace reads opt in. Hash the final, scene-annotated rows in order
+// outside the manager lock. Neither side needs a second cached catalog.
+pub(super) fn workspace_read(mut state: Value, known: &str) -> Value {
+    let Some(rows) = state["skills"].as_array() else {
+        return state;
+    };
+    if rows.len() < MIN_ROWS
+        || !rows
+            .iter()
+            .all(|row| row["id"].is_string() && TIMES.iter().all(|key| row[*key].is_string()))
+    {
+        return state;
+    }
+    let mut hash = Sha256::new();
+    {
+        use std::io::{BufWriter, Write};
+        let mut writer = BufWriter::new(&mut hash);
+        if serde_json::to_writer(&mut writer, &SkillRows(rows)).is_err() || writer.flush().is_err()
+        {
+            return state;
+        }
+    }
+    let digest = format!("{:x}", hash.finalize());
+    if known == digest {
+        let times = rows
+            .iter()
+            .map(|row| serde_json::json!([row["id"], row[TIMES[0]], row[TIMES[1]]]))
+            .collect();
+        let root = state.as_object_mut().expect("state with Skill rows");
+        root.remove("skills");
+        root.insert("skillTimes".into(), Value::Array(times));
+    }
+    state["skillRowsDigest"] = Value::String(digest);
+    state
+}
+
 impl CheckColumns {
     pub(super) fn encode(&self, value: &Value) -> Option<TaskResult> {
         let root = value.as_object()?;
         let rows = root.get("skills")?.as_array()?;
         // Smaller catalogs keep their usual single payload and read path.
-        if rows.len() < 512 || !value["checkSummary"].is_object() {
+        if rows.len() < MIN_ROWS || !value["checkSummary"].is_object() {
             return None;
         }
         let clocks: Vec<_> = rows
