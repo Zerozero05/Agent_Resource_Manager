@@ -147,15 +147,7 @@ jobs:
           $manifest = Get-Content -LiteralPath SOURCE_MANIFEST.json -Raw | ConvertFrom-Json
           if ($manifest.sourceCommit -cne 'fc8fae9a6a8f26fb28f487b13f17fc54a72dbf41' -or $manifest.installerExecutableSha256 -ine $wizard.executableSha256) { throw 'Installer identity mismatch' }
           foreach ($line in (Get-Content -LiteralPath SHA256SUMS.txt)) {
-            if ($line -cnotmatch '^([a-f0-9]{64})  ([a-zA-Z0-9_.-]+) and first launch checks
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: wizard-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/arm-installed-wizard/wizard-report.json
-          if-no-files-found: error
-          retention-days: 14
-) {throw 'Unexpected asset entry'}
+            if ($line -cnotmatch '^([a-f0-9]{64})  ([a-zA-Z0-9_.-]+)$') {throw 'Unexpected asset entry'}
             if ((Get-FileHash -LiteralPath $Matches[2]).Hash -ine $Matches[1]) {throw 'Unexpected asset hash'}
           }
           $manifest.installerWizardVerified = $true
