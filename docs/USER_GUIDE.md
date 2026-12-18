@@ -1,8 +1,14 @@
 # 使用与恢复
 
-最新正式下载为 v0.2.11。Agent Resource Manager `0.3.0-dev.1` 正在开发验收，尚未公开发行；下方旧版章节保留原有功能与历史背景。开发候选的实际通过范围、程序摘要及剩余验收见开发记录，不以本指南代替验证。
+## 在 Windows 上开始使用
 
-## Agent Resource Manager 开发候选
+本指南适用于 Agent Resource Manager v0.3.0。运行需要 Windows x64 和 Microsoft Edge WebView2 Runtime。
+
+- 升级安装版时，先从旧版「？」菜单选择「完全退出管理器」，再启动安装包。保留原有数据目录和路径设置。
+- 使用便携版时，把 ZIP 完整解压到新目录，运行 `app/agent-resource-manager.exe`。全新便携库默认在包根目录的 `data` 保存管理数据。
+- 首次启动后，在「设置 → 保存位置」核对管理数据路径。如果已有库没有显示，先检查当前路径，避免重复导入。已有 Skill 和独立工具仍从登记的原位置运行。
+
+## Agent Resource Manager v0.3.0
 
 ### 总览
 

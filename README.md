@@ -2,25 +2,15 @@
 
 Windows-first desktop manager for local and GitHub Agent Skills and independent agent tools. Keep one runtime folder per skill, preserve tools in their original locations, and share registered actions through the desktop and local MCP backend.
 
-**开发预览：v0.3.0-dev.1，尚未公开发行。** 在现有 Skill 管理基础上增加工具登记、受管动作、安装包文件预览、分级卸载、配置导入导出、维护窗口、场景和统一快捷入口。资源保持原位，GUI 与本地 MCP 共用后台；现有功能与数据继续保留。[开发预览说明](docs/RELEASE_v0.3.0-dev.1.md)
+**Windows x64 · v0.3.0**　[下载与校验](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.3.0) · [使用指南](docs/USER_GUIDE.md) · [发行说明](docs/RELEASE_v0.3.0.md)
 
-11 月 30 日的 Windows 本地试用包已修正直接双击 EXE 的启动路径。解压后可使用包根的 `启动试用版.cmd`，也可在其他管理器已完全退出时从 `app` 直接打开程序。[便携包入口修正](CHANGELOG.md#portable-preview-path-20261130)
+在同一工作台管理本地和 GitHub 上的 Skill、独立工具及客户端连接。现有资源从原目录运行。可以从总览查看收藏、任务和来源，也可以用 Ctrl+K 查找资源和操作。
 
-本轮更新了设置目录、主题预览、技能列表、变化页和总览。侧栏收放时可在原位打开操作记录。[界面改动](CHANGELOG.md#workspace-layout-20261130) 这版同时保留了全库检查优化，1,000 个合成 Skill、100 个工具的后台检查耗时中位数从 3.03 秒降到 2.35 秒。[后台对照与测量范围](docs/RELEASE_v0.3.0-dev.1.md#local-check-20261130)
+- **安装版**　需要 Microsoft Edge WebView2 Runtime。升级前先在旧版右上角「？」中选择「完全退出管理器」。保留原有管理数据和路径设置。
+- **便携版**　解压到新目录，运行 `app/agent-resource-manager.exe`。全新便携库默认在包根目录的 `data` 保存管理数据。实际路径见「设置 → 保存位置」。
+- **日常操作**　点击 Skill 名称阅读说明，打开「操作」编辑、下载或预览更新。清空搜索后保留来源和状态筛选。侧栏的操作记录先显示摘要，需要时再打开详情。
 
-当前 Windows x64 试用程序对应 `74d0718`。点击 Skill 名称读说明，点该行的「操作」编辑、下载或预览更新。搜索框右侧的 × 可以清空关键词并继续输入，来源和状态筛选保留。使用便携包时，先从旧窗口右上角「？」选择「完全退出管理器」，再打开试用版。[下载测试工件](https://github.com/Zerozero05/Agent_Resource_Manager/actions/runs/46935359082/artifacts/15637806100) · [本版验收](docs/RELEASE_v0.3.0-dev.1.md#windows-preview-74d0718)
-
-程序、管理数据、缓存和导出的位置可在设置中查看和调整。全新 v0.3 便携包的管理数据位于包根目录的 `data` 子目录。既有 Skill 与工具保留原位置。本机路径示例见下方使用说明。
-
-最新正式发行版本为 **v0.2.11**，修复说明更新长期停留待办、旧自动文件范围和脚本参数误判，并精简变化页的批量选择。界面使用中文。应用版本以 `package.json` 为界面与打包版本来源。
-
-[公开仓库](https://github.com/Zerozero05/Agent_Resource_Manager) · [v0.2.11 下载与校验](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.2.11) · [使用指南](docs/USER_GUIDE.md) · [发行说明](docs/RELEASE_v0.2.11.md)
-
-本版通过183项前端、389项Rust检查及Windows构建；原生变化页、选择快捷键、宽窄分栏和重启保持已验证。便携包、安装器与源码分别提供，附件摘要和验证边界见[发行说明](docs/RELEASE_v0.2.11.md)。
-
-Windows x64 用户可选择便携 ZIP 或安装包；源码 ZIP 用于开发与维护，具体文件和校验摘要以发行页为准。程序需要 Microsoft Edge WebView2 Runtime。
-
-v0.2.11 便携包的 `data-directory.txt` 为 `.`，新使用时把管理数据保存在程序同目录。升级既有安装时保留原数据目录与自定义路径侧文件，不用通用包的默认路径覆盖原设置。安装器与便携包包含同一份已验 EXE；安装器内容已解包核验，安装向导尚未实际运行。
+[之前的 v0.2.11](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.2.11) · [开发预览及测量记录](docs/RELEASE_v0.3.0-dev.1.md)
 
 **许可状态：** 项目自身尚未指定开源许可证，公开源码不等于授予 MIT 等额外使用许可；第三方依赖继续遵循各自许可证，详见 [THIRD_PARTY_NOTICES](docs/THIRD_PARTY_NOTICES.txt) 和 [来源记录](docs/SOURCES.md)。
 
@@ -69,7 +59,7 @@ v0.2.11 便携包的 `data-directory.txt` 为 `.`，新使用时把管理数据�
 
 ## 使用
 
-v0.3 开发预览可从运行包中的 `app\agent-resource-manager.exe` 或启动脚本打开。本机示例安装位置为 `D:\03_github_projects\Agent_Management\Agent_Resource_Manager`，管理数据在其 `data` 子目录；已有入口继续使用同一份数据。旧正式版 v0.2.11 的程序名为 `skill-manager.exe`。
+安装版通过开始菜单打开。便携版解压到新目录后运行 `app/agent-resource-manager.exe`。v0.2.11 的程序名为 `skill-manager.exe`。
 
 可通过 `--data-dir <绝对路径>` 或 `SKILL_MANAGER_DATA_DIR` 指定数据目录。全新 v0.3 便携包默认将管理数据保存在包根目录下的 `data`，WebView 缓存保存在 `cache/webview`；已有设置或旧库继续按原路径使用。数据目录保存设置、来源、SQLite 状态及必要恢复材料。
 
@@ -84,7 +74,7 @@ v0.3 开发预览可从运行包中的 `app\agent-resource-manager.exe` 或启�
 7. 在侧栏分类区创建分类，将行首拖动柄拖到分类中，或勾选后使用“归入分类”。拖动已勾选项携带本页勾选项，拖动其他项只归类该项；可撤销最近一次归类。
 8. 在 **客户端** 切换目标工具，用顶部“连接 Skill”搜索并多选。详情区分客户端入口与真实 Skill 目录；C 盘用户入口可以只是指向 D 盘原件的轻量链接，不代表复制了文件。
 9. 长操作可在后台继续，侧栏固定的“操作记录”入口先显示简短摘要，明确查看全部或详情才打开复用标签页，不挤占分类。记录可搜索、筛选、查看结果或回到相关 Skill／客户端；目标已在其他窗口时定位该页。取消只在允许的阶段停止；远端提交等已进入写入的阶段等待完成，不自动重放。
-10. 用标签栏“移至独立窗口”或把业务标签拖出窗口；在独立窗口用“移回主窗口”返回。Ctrl＋Tab／Ctrl＋Shift＋Tab切换标签，Ctrl＋W关闭当前业务标签；工作台始终保留。关闭一个窗口仅关闭该窗口。v0.2.11 关闭最后一个窗口或“退出全部窗口”会保存并退出；开发版关闭界面保留后台任务，使用“完全退出管理器”协调保存并停止后台。
+10. 用标签栏“移至独立窗口”或把业务标签拖出窗口；在独立窗口用“移回主窗口”返回。Ctrl＋Tab／Ctrl＋Shift＋Tab切换标签，Ctrl＋W关闭当前业务标签；工作台始终保留。关闭一个窗口仅关闭该窗口。v0.2.11 关闭最后一个窗口或“退出全部窗口”会保存并退出；v0.3.0 关闭界面保留后台任务，使用“完全退出管理器”协调保存并停止后台。
 
 “选择本页全部 Skill”和“检查所选”仅作用于当前页的勾选项；筛选或翻页会清空选择，不会批量应用更新。
 
@@ -120,7 +110,7 @@ v0.3 开发预览可从运行包中的 `app\agent-resource-manager.exe` 或启�
 
 GitHub 未登录访问受公开请求额度限制；达到限制时保留原文件与状态并显示检查失败，可稍后重试或配置仓库令牌。默认只监视添加URL对应的目录，重新添加URL可以扩大范围。
 
-正式v0.2.11支持Windows，不含内置编辑器、依赖／模型自动安装、MCP服务和跨设备同步。当前v0.3开发版已增加本地MCP及受管工具安装／更新；未登记的Skill依赖或模型不会自动安装。程序升级与Skill更新分开处理。
+正式v0.2.11支持Windows，不含内置编辑器、依赖／模型自动安装、MCP服务和跨设备同步。v0.3.0已增加本地MCP及受管工具安装／更新；未登记的Skill依赖或模型不会自动安装。程序升级与Skill更新分开处理。
 
 ## 开发
 
@@ -194,6 +184,7 @@ v0.2.7通过351项Rust测试、136项Node测试、TypeScript／Vite、格式与C
 
 | 版本 | 日期 | 主要变更 |
 | --- | --- | --- |
+| v0.3.0 | 2026-12-19 | 1、统一管理 Skill、工具与客户端。2、简化导航、设置和任务操作，优化大型技能库搜索与检查。[详情](CHANGELOG.md#release-030) |
 | 搜索与操作记录 | 2026-12-19 | 1、连续输入时，若全部 Skill 仍匹配，沿用排序和状态统计。2、打开操作摘要时再整理最近记录。[详情](CHANGELOG.md#search-domain-20261219) |
 | 侧栏导航与分类 | 2026-12-19 | 1、搜索和切换说明时复用未改变的侧栏。2、打开分类操作或批量归类菜单时再生成选项。[详情](CHANGELOG.md#sidebar-render-20261219) |
 | 技能库检查与列表 | 2026-12-19 | 1、大型技能库只更新核对时间时，减少整表复制。2、选中行或打开菜单时复用未改变的列表行。[详情](CHANGELOG.md#check-refresh-20261219) |
