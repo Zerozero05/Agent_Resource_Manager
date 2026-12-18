@@ -176,7 +176,16 @@ function matchesLibrary(options: LibraryQuery, searchText: SkillSearchText = ski
 type LibraryDomainFilters = Pick<LibraryQuery, 'query' | 'sourceFilter' | 'categoryFilter'>;
 export function filterLibraryDomain<T extends LibraryItem>(items: readonly T[], { query, sourceFilter, categoryFilter }: LibraryDomainFilters, searchText?: SkillSearchText): readonly T[] {
   if (!query?.trim() && (!sourceFilter || sourceFilter === 'all') && (!categoryFilter || categoryFilter === 'all')) return items;
-  return items.filter(matchesLibrary({ query, sourceFilter, categoryFilter }, searchText));
+  // A shared prefix can match every row for several keystrokes. Preserve
+  // the collection so sorting and status counts stay valid in that case.
+  const matches = matchesLibrary({ query, sourceFilter, categoryFilter }, searchText);
+  const firstMiss = items.findIndex(item => !matches(item));
+  if (firstMiss < 0) return items;
+  const result = items.slice(0, firstMiss);
+  for (let i = firstMiss + 1; i < items.length; i++) {
+    if (matches(items[i])) result.push(items[i]);
+  }
+  return result;
 }
 export type LibrarySearchCache = Map<string, { fields: SearchFields; text: string }>;
 

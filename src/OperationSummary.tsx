@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { History, LoaderCircle, X } from 'lucide-react';
 import { operationSummaryPlacement, operationSummaryTasks } from './operation-history';
@@ -21,9 +21,10 @@ export function OperationSummary({ tasks, visible = true, onShowAll, onDetails, 
   const [working, setWorking] = useState('');
   const [position, setPosition] = useState({ left: 0, top: 0, width: 360, maxHeight: 400, compact: false, ready: false });
   const panelId = useId(), headingId = useId();
-  const publicTasks = tasks.filter(task => !task.hidden);
-  const activeCount = publicTasks.filter(task => !terminalTask(task)).length;
-  const rows = operationSummaryTasks(publicTasks);
+  const publicTasks = useMemo(() => tasks.filter(task => !task.hidden), [tasks]);
+  const activeCount = useMemo(() => publicTasks.filter(task => !terminalTask(task)).length, [publicTasks]);
+  const rows = useMemo(() => open && visible && !position.compact ? operationSummaryTasks(tasks) : [],
+    [tasks, open, visible, position.compact]);
   const close = useCallback((restoreFocus = false) => {
     setOpen(false);
     if (restoreFocus && trigger.current?.getClientRects().length) trigger.current.focus({ preventScroll: true });

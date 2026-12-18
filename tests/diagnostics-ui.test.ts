@@ -81,7 +81,7 @@ test('problem groups preserve every original row and explicit navigation does no
   assert.equal(host.querySelectorAll('.operation-history-row').length, 2);
 });
 
-function summaryFixture() {
+function summaryFixture(tasks = [task('one'), task('two')]) {
   const layout = {
     pages: { left: 224, top: 56, right: 1000, bottom: 740 },
     sidebar: { left: 0, top: 56, right: 224, bottom: 740 },
@@ -103,7 +103,7 @@ function summaryFixture() {
     const [sidebarHost, setSidebarHost] = useState<HTMLDivElement | null>(null);
     const sidebar = createElement('div', { className: 'app-shell workspace-sidebar-frame' },
       createElement('aside', { className: 'sidebar' }, createElement(OperationSummary, {
-        tasks: [task('one'), task('two')], onShowAll: () => { shown++; },
+        tasks, onShowAll: () => { shown++; },
         onDetails: () => assert.fail('opening summary must not inspect a task'),
         onReturn: () => assert.fail('opening summary must not navigate'),
       })));
@@ -124,6 +124,21 @@ async function flushFrames() {
   const callbacks = [...frames.values()]; frames.clear();
   await act(async () => { for (const callback of callbacks) callback(0); });
 }
+
+test('the closed sidebar counts tasks without reading sort keys or computing recent rows', async () => {
+  let reads = 0;
+  const tasks = ['one', 'two'].map(id => ({ ...task(id), get createdAt() { reads++; return '2026-10-30T00:00:00Z'; } }));
+  const fixture = summaryFixture(tasks);
+  await fixture.render();
+  assert.equal(summaryTrigger().querySelector('small')?.textContent, '2');
+  assert.equal(reads, 0);
+  await clickElement(summaryTrigger());
+  assert.ok(reads > 0);
+  const opened = reads;
+  await fixture.render(false);
+  assert.equal(reads, opened);
+  assert.equal(summaryPanel()!.querySelectorAll('.operation-summary-row').length, 2);
+});
 
 test('summary opens from the separate sidebar portal and only the explicit all-records action navigates', async () => {
   const fixture = summaryFixture(); await fixture.render();

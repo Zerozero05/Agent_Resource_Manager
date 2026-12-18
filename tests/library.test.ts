@@ -334,6 +334,17 @@ test('a displayed snapshot indexes text only for searched records and refreshes 
   assert.deepEqual(filterLibraryDomain([replacement], {query:'新记录'}), []);
 });
 
+test('common prefixes reuse all matching Skill rows and narrow without losing matches after a gap', () => {
+  const rows = ['paper-one', 'paper-two', 'paper-one-2', 'paper-three'].map(id => ({ id, name: id, localPath: id }));
+  const search = createLibrarySearch(rows);
+  for (const query of ['p', 'ＰＡＰ', 'paper-']) assert.equal(search({ query, sourceFilter: 'local' }), rows);
+  assert.deepEqual(search({ query: 'paper-one' }), [rows[0], rows[2]]);
+  assert.deepEqual(search({ query: 'two' }), [rows[1]]);
+  assert.deepEqual(search({ sourceFilter: 'github' }), []);
+  assert.equal(search({ query: 'paper' }), rows);
+  assert.deepEqual(rows.map(row => row.id), ['paper-one', 'paper-two', 'paper-one-2', 'paper-three']);
+});
+
 test('search indexes keep unchanged text across check snapshots and drop renamed or removed entries', () => {
   const cache = new Map();
   const first = { id: 'first', name: 'alpha', description: 'Ｍｏｄｅｌ', lastChecked: 'old', readOnly: true };

@@ -975,7 +975,8 @@ export default function SessionApp() {
   const statusOptions = useMemo(() => isHome && view === 'skills'
     ? libraryStatusOptions(matchingDomain, { statusFilter }) : [],
   [isHome, view, matchingDomain, statusFilter]);
-  const reading = useMemo(() => reconcileLibraryReading(readingRef.current, libraryById, candidates.map(skill => skill.id), libraryQueryKey), [libraryById, candidates, libraryQueryKey]);
+  const candidateIds = useMemo(() => candidates.map(skill => skill.id), [candidates]);
+  const reading = useMemo(() => reconcileLibraryReading(readingRef.current, libraryById, candidateIds, libraryQueryKey), [libraryById, candidateIds, libraryQueryKey]);
   useLayoutEffect(() => { if (isHome && ready) readingRef.current = reading; }, [isHome, ready, reading]);
   const matching = useMemo(() => {
     if (!reading.pending) return candidates;
