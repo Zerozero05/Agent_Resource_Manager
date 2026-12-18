@@ -77,11 +77,14 @@
   .desktop-workspace .library-mode button { min-inline-size: 2rem; min-block-size: 1.85rem; justify-content: center; }
   .desktop-workspace .library-controls { gap: .4rem; }
   .desktop-workspace .library-query-field input { padding-block: .25rem; }
+  .desktop-workspace .library-card-grid { padding-block-start: .5rem; }
+}
+.desktop-workspace .library-filter-row { container: library-filters / inline-size; }
+@container library-filters (max-width: 36rem) {
   .desktop-workspace .library-controls .source-filters { width: 100%; flex-wrap: wrap; }
   .desktop-workspace .library-controls .source-filters button { flex: 1 0 auto; }
   .desktop-workspace .library-controls .compact-select { flex: 1 1 auto; }
   .desktop-workspace .library-controls .compact-select select { flex: 1; max-width: none; }
-  .desktop-workspace .library-card-grid { padding-block-start: .5rem; }
 }
 .desktop-workspace .skill-table th:nth-child(3) { width: 15%; }
 .desktop-workspace .skill-table th:nth-child(4) { width: 6.35rem; }

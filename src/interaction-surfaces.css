@@ -60,6 +60,21 @@
   box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px #0002;
 }
 
+.desktop-workspace .library-controls .segmented button.selected {
+  position: relative;
+  background-color: var(--selected);
+  box-shadow: none;
+}
+
+.desktop-workspace .library-controls .segmented button.selected::after {
+  content: "";
+  position: absolute;
+  inset: auto 30% 2px;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
 .desktop-workspace :is(.workspace-sidebar-toggle, .pane-outline-toggle, .settings-navigation-toggle, .command-palette-trigger):active:not(:disabled),
 .desktop-workspace .workspace-actions .icon-button:active:not(:disabled),
 .desktop-workspace :is(.segmented, .unified-types) button:active:not(:disabled) {
