@@ -71,10 +71,11 @@ import './tasks.css';
 import {
   ArrowDownToLine, ArrowLeftRight, ArrowUpRight, BookOpen, Box, Check, CheckCircle2,
   ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleHelp, Code2, Copy, Download, Ellipsis,
-  ExternalLink, File, FileCode2, Folder, FolderOpen, GitBranch, Github, Layers3,
+  ExternalLink, File, FileCode2, Folder, FolderOpen, GitBranch, Github,
   LayoutGrid, LayoutPanelLeft, Link2, List, LoaderCircle, LockKeyhole, Monitor, Plus, RefreshCw, Search, Settings2,
-  ShieldCheck, SlidersHorizontal, Unlink, Upload, X, GripVertical, Undo2, ArrowUp, ArrowDown, Star,
+  ShieldCheck, SlidersHorizontal, Unlink, Upload, X, GripVertical, Undo2, Star,
 } from 'lucide-react';
+import { CategoryPanel, MainNavigation, type NavigationActions, type View } from './LibraryNavigation';
 
 const MarkdownRenderer = lazy(() => import('./MarkdownRenderer'));
 const SkillInformation = lazy(() => import('./SkillInformation').then(module => ({ default: module.SkillInformation })));
@@ -98,7 +99,6 @@ const markdownHeadings = {
 };
 const DocumentAssetReadContext = createContext('');
 
-type View = 'dashboard' | 'resources' | 'skills' | 'tools' | 'changes' | 'clients' | 'settings';
 type Filter = 'all' | 'local' | 'github' | 'linked';
 type UiTheme = 'light' | 'dark' | 'eye';
 
@@ -1578,29 +1578,34 @@ export default function SessionApp() {
   function renderSkillRowActions(skill: Skill) {
     return <RowActions skill={skill} events={rowEvents} expanded={floatingMenu?.id === `skill-actions:${skill.id}`} />;
   }
-  const categoryPanel = isHome && <section className="category-panel" aria-label="Skill 分类">
-    <div className="category-heading"><strong>分类</strong><button className="icon-button" aria-label="创建分类" title="创建分类" disabled={busy} onClick={() => editCategory()}><Plus size={16} /></button>{compactSidebar && <button className="icon-button" aria-label="关闭分类面板" onClick={() => setSidebarFlyout(false)}><X size={15} /></button>}</div>
-    <div className="category-list">{[{ id: 'all', name: '全部 Skills' }, { id: 'favorites', name: '收藏' }, { id: 'uncategorized', name: '未分类' }, ...categories].map(category => {
-      const count = navigationCounts.categories.get(category.id) ?? 0;
-      const custom = !['all', 'uncategorized', 'favorites'].includes(category.id);
-      const acceptsSkills = category.id !== 'all' && category.id !== 'favorites';
-      const menu = { id: `category:${category.id}`, label: `管理分类 ${category.name}`, side: 'right' as const, items: [
-        { id: 'rename', label: '重命名', disabled: busy, action: () => editCategory(category) },
-        { id: 'color', label: '设置颜色', disabled: busy, action: () => editCategory(category) },
-        { id: 'up', label: <><ArrowUp size={13} />上移</>, disabled: busy || categories[0]?.id === category.id, action: () => void moveCategory(category.id, -1) },
-        { id: 'down', label: <><ArrowDown size={13} />下移</>, disabled: busy || categories.at(-1)?.id === category.id, action: () => void moveCategory(category.id, 1) },
-        { id: 'remove', label: '移除分类', disabled: busy, danger: true, action: () => setModal({ kind: 'delete-category', category }) },
-      ] };
-      return <div key={category.id} data-category-id={category.id} data-category-color={resolvedCategoryColors.get(category.id)} data-drop-position={categoryOrderTarget?.id === category.id ? categoryOrderTarget.position : undefined} className={`category-item ${custom ? 'is-sortable' : ''} ${categoryFilter === category.id && view === 'skills' ? 'is-active' : ''} ${dropCategory === category.id ? 'is-drop-target' : ''} ${categoryOrderTarget?.id === category.id ? 'is-category-drop-target' : ''}`} onDragOver={event => { if (custom && event.dataTransfer.types.includes('application/x-skill-manager-category')) overCategoryOrder(event, category.id); else if (acceptsSkills) overCategory(event, category.id); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) { setDropCategory(null); setCategoryOrderTarget(null); } }} onDrop={event => { if (custom && event.dataTransfer.types.includes('application/x-skill-manager-category')) void dropCategoryOrder(event, category.id); else if (acceptsSkills) dropIntoCategory(event, category.id); }}>
-        {custom && <button className="icon-button category-order-handle" draggable={!busy} disabled={busy} aria-label={`拖动调整 ${category.name} 顺序`} title="拖动调整分类顺序；也可在菜单中上移或下移" onDragStart={event => startCategoryDrag(event, category)} onDragEnd={endCategoryDrag}><GripVertical size={13} /></button>}
-        <button className="category-select" title={`${category.name} · ${count} 个 Skill`} aria-pressed={categoryFilter === category.id && view === 'skills'} onClick={() => selectCategory(category.id)}>{category.id === 'favorites' ? <Star size={15} /> : custom ? <span className="category-color-dot" aria-hidden="true" /> : <Folder size={15} />}<span>{category.name}</span><small>{count}</small></button>
-        {custom && <button className="icon-button category-actions" aria-label={`管理分类 ${category.name}`} title={`管理分类 ${category.name}`} aria-haspopup="menu" aria-expanded={floatingMenu?.id === menu.id} disabled={busy} onClick={event => menuToggle(event, menu)} onKeyDown={event => menuToggle(event, menu)}><Ellipsis size={16} /></button>}
-      </div>;
-    })}</div>
-    {!!dragSkillIds.length && <p className="category-drop-hint" role="status">{dropCategory ? `移入“${dropCategory === 'uncategorized' ? '未分类' : categories.find(category => category.id === dropCategory)?.name || '此分类'}” · ${dragSkillIds.length} 项` : `将 ${dragSkillIds.length} 个 Skill 拖入分类`}</p>}
-  </section>;
-  const assignmentMenu = { id: 'assignment', label: '归入分类', items: [...[{ id: 'uncategorized', name: '未分类' }, ...categories].map(category => ({ id: category.id, label: category.name, disabled: busy || !visibleChecked.length, action: () => void assignCategory(visibleChecked, category.id === 'uncategorized' ? null : category.id) })), { id: 'create', label: <><Plus size={13} />创建分类</>, disabled: busy, action: () => editCategory() }] };
-  const categoryAssignmentMenu = <Button className="assign-category-menu" aria-label="归入分类" aria-haspopup="menu" aria-expanded={floatingMenu?.id === 'assignment'} disabled={busy || !visibleChecked.length} onClick={event => menuToggle(event, assignmentMenu)} onKeyDown={event => menuToggle(event, assignmentMenu)}><Folder size={14} />归入分类</Button>;
+  const navigationHandlers: NavigationActions = {
+    navigate(next) {
+      setView(next);
+      setSidebarFlyout(false);
+      if (!sessionRef.current.active) sessionRef.current.goHome(next);
+    },
+    selectCategory, editCategory, moveCategory, menuToggle,
+    removeCategory(category) { setModal({ kind: 'delete-category', category }); },
+    closeFlyout() { setSidebarFlyout(false); },
+    startCategoryDrag, endCategoryDrag, overCategoryOrder, overCategory, dropCategoryOrder, dropIntoCategory,
+    leaveCategory() { setDropCategory(null); setCategoryOrderTarget(null); },
+  };
+  const navigationActions = useRef(navigationHandlers);
+  useLayoutEffect(() => { navigationActions.current = navigationHandlers; });
+
+  function openAssignmentMenu(event: LibraryMenuEvent) {
+    if ('key' in event && event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const items = [{ id: 'uncategorized', name: '未分类' }, ...categories].map(category => ({
+      id: category.id, label: category.name, disabled: busy || !visibleChecked.length,
+      action: () => void assignCategory(visibleChecked, category.id === 'uncategorized' ? null : category.id),
+    }));
+    menuToggle(event, { id: 'assignment', label: '归入分类', items: [
+      ...items, { id: 'create', label: <><Plus size={13} />创建分类</>, disabled: busy, action: () => editCategory() },
+    ] });
+  }
+  const categoryAssignmentMenu = visibleChecked.length > 0 && <Button className="assign-category-menu" aria-label="归入分类"
+    aria-haspopup="menu" aria-expanded={floatingMenu?.id === 'assignment'} disabled={busy}
+    onClick={openAssignmentMenu} onKeyDown={openAssignmentMenu}><Folder size={14} />归入分类</Button>;
 
   const runtimeInventory = files && selected ? files.files.filter(file => {
     const resource = exportResources.find(item => item.id === `file:${file.path}`);
@@ -1978,11 +1983,12 @@ export default function SessionApp() {
       <div className="sidebar-main">
         <div className="sidebar-top"><div className="brand"><span className="brand-icon brand-artwork" aria-hidden="true" /><div><strong className="brand-title" title="Agent 资源管理器"><span>Agent</span>{' '}<span>资源管理器</span></strong></div></div></div>
 
-        <nav aria-label="主要导航">
-          {([{ id: 'dashboard', label: '总览', icon: <LayoutGrid size={19} /> }, { id: 'resources', label: '全部资源', icon: <LayoutPanelLeft size={19} /> }, { id: 'skills', label: 'Skills', icon: <Box size={19} />, count: state.skills.length }, { id: 'tools', label: '工具', icon: <Layers3 size={19} /> }, { id: 'changes', label: '变化', icon: <ArrowLeftRight size={19} />, count: navigationCounts.attentionCount || undefined }, { id: 'clients', label: '客户端', icon: <Monitor size={19} /> }, { id: 'settings', label: '设置', icon: <Settings2 size={19} /> }] as const).map(item => <button key={item.id} title={item.label} aria-label={item.label} aria-current={view === item.id ? 'page' : undefined} className={`nav-item ${view === item.id ? 'active' : ''}`} onClick={() => { setView(item.id); setSidebarFlyout(false); if (!sessionRef.current.active) sessionRef.current.goHome(item.id); }}>{item.icon}<span>{item.label}</span>{'count' in item && item.count !== undefined && <span className="nav-count">{item.count}</span>}</button>)}
-        </nav>
+        <MainNavigation view={view} total={state.skills.length} attention={navigationCounts.attentionCount} actions={navigationActions} />
         <button className="icon-button category-rail-toggle" title="打开分类" aria-label="打开分类" aria-expanded={sidebarFlyout} onClick={() => setSidebarFlyout(value => !value)} onDragEnter={event => { if (event.dataTransfer.types.includes('application/x-skill-manager-skills')) { clearTimeout(dragCategoryTimer.current); dragCategoryTimer.current = setTimeout(() => setSidebarFlyout(true), 350); } }} onDragOver={event => { if (event.dataTransfer.types.includes('application/x-skill-manager-skills')) event.preventDefault(); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) clearTimeout(dragCategoryTimer.current); }}><Folder size={20} /></button>
-        {categoryPanel}
+        <CategoryPanel categories={categories} colors={resolvedCategoryColors} counts={navigationCounts.categories}
+          active={view === 'skills' ? categoryFilter : undefined} compact={compactSidebar} busy={busy} actions={navigationActions}
+          openMenu={floatingMenu?.id.startsWith('category:') ? floatingMenu.id : undefined}
+          dragging={dragSkillIds.length} dropTarget={dropCategory} orderTarget={categoryOrderTarget} />
       </div>
       <ManagementHistoryControls history={managementHistory} />
       <OperationSummary tasks={tasks} visible={!session.closing} onShowAll={() => sessionRef.current.openHistory()} onDetails={openTask} onReturn={locateTask} />

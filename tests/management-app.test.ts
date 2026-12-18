@@ -647,6 +647,36 @@ test('disconnect and stop receipts re-preview only existing failures, with no em
   }
 });
 
+test('category menus use the current name and order, keyboard focus and available moves', async () => {
+  const categories = [{ id: 'a', name: '研究' }, { id: 'b', name: '工具' }];
+  const state = { ...snapshot(), settings: { ...snapshot().settings, categories } };
+  const f = await fixture({ state });
+  const trigger = () => f.pane().querySelector<HTMLButtonElement>('[data-category-id="a"] .category-actions')!;
+  const items = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+  const press = (key: string) => act(async () => {
+    document.activeElement!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
+  trigger().focus();
+  await press('ArrowDown');
+  assert.equal(trigger().getAttribute('aria-expanded'), 'true');
+  assert.equal(items().length, 5);
+  assert.equal(document.activeElement, items()[0]);
+  assert.deepEqual(items().filter(item => item.disabled).map(item => item.textContent), ['上移']);
+  await press('Escape');
+  assert.equal(document.activeElement, trigger());
+  assert.equal(items().length, 0);
+  const reordered = { ...state, stateRevision: 2, settings: {
+    ...state.settings, categories: [categories[1], { id: 'a', name: '论文研究' }],
+  } };
+  await f.updateSnapshot(reordered);
+  await click(trigger());
+  assert.equal(document.querySelector('[role="menu"]')!.getAttribute('aria-label'), '管理分类 论文研究');
+  assert.deepEqual(items().filter(item => item.disabled).map(item => item.textContent), ['下移']);
+  await click(items()[1]);
+  assert.equal(document.querySelector<HTMLInputElement>('[aria-label="分类名称"]')!.value, '论文研究');
+  assert(!f.calls.some(call => /category|categories/.test(call.action)));
+});
+
 test('actual App keeps its original sidebar when the outer host is not ready', async () => {
   const f = await fixture(); assert.equal(f.pane().querySelectorAll('aside.sidebar').length, 1); assert(f.pane().querySelector('button.nav-item[aria-label="Skills"]')); assert(f.pane().querySelector('[aria-label="调整侧栏宽度"]'));
 });
