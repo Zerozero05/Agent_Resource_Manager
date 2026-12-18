@@ -1,6 +1,37 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isStaleReadSnapshot, readWorkspaceSnapshot, reuseSkillRows } from '../src/snapshot-clock.ts';
+import { isStaleReadSnapshot, readWorkspaceSnapshot, reuseSkillRows, workspaceSkills } from '../src/snapshot-clock.ts';
+
+test('clock updates share one immutable catalog and keep the requested order and latest times', async () => {
+  const skills = Array.from({ length: 1000 }, (_, i) => Object.freeze({
+    id: String(i), lastChecked: 'old', lastLocalCheckedAt: 'local', hashes: { entry: String(i) },
+  }));
+  const base = { skills, skillRowsDigest: 'catalog' };
+  const times = skills.map(row => [row.id, row.lastChecked, row.lastLocalCheckedAt]);
+  const read = async () => await readWorkspaceSnapshot(base, async () => ({
+    skillRowsDigest: 'catalog', skillTimes: times,
+  })) as typeof base;
+  assert.equal((await read()).skills, skills);
+  times[701] = ['701', 'now', 'later'];
+  const reply = await read();
+  assert.notEqual(reply.skills, skills);
+  assert.equal(reply.skills[700], skills[700]);
+  assert.equal(reply.skills[701].hashes, skills[701].hashes);
+  assert.equal(reply.skills[701].lastLocalCheckedAt, 'later');
+  assert.equal(skills[701].lastChecked, 'old');
+  assert.equal(workspaceSkills(base, reply), reply.skills);
+  times[701][1] = 'newer';
+  const newer = await read();
+  assert.equal(workspaceSkills(reply, newer), newer.skills);
+  assert.equal(newer.skills[701].lastChecked, 'newer');
+  assert.equal(reply.skills[701].lastChecked, 'now');
+  const full = structuredClone(newer);
+  full.skillRowsDigest = 'different';
+  full.skills[701].hashes.entry = 'changed';
+  const merged = workspaceSkills(reply, full) as typeof skills;
+  assert.equal(merged[700], reply.skills[700]);
+  assert.equal(merged[701].hashes.entry, 'changed');
+});
 
 test('a partial or malformed clock response is discarded and read once in full', async () => {
   const skills = Array.from({ length: 512 }, (_, i) => ({ id: String(i) }));

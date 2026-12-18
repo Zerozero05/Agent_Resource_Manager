@@ -9,7 +9,7 @@ import { CheckControl } from './CheckControl';
 import { createHomePane, localHistoryPane, reorderWorkspacePanes, type PaneNavigationPatch, type WorkspaceNavigation, type WorkspacePane, type ScreenPoint, type PaneTaskBadge } from './workspace';
 import { WorkspaceSessionContext, type PaneFocusNavigation, type SessionBridge, type SessionDraft } from './session';
 import './session.css';
-import { isStaleReadSnapshot, readWorkspaceSnapshot, reuseSkillRows, type SkillReadBase } from './snapshot-clock';
+import { isStaleReadSnapshot, readWorkspaceSnapshot, workspaceSkills, type SkillReadBase } from './snapshot-clock';
 import { acknowledgeCloseRound, bridgeMessage, pendingCloseRound, readCloseBounds, RecoverableSubscription, retryBridgeRead, shouldPollWorkspace } from './bridge-recovery';
 import type { StartupStatus } from './startup';
 import type { MaintenanceState } from './MaintenanceSettings';
@@ -133,7 +133,7 @@ export default function WorkspaceApp({ startup = { basicMode: false } }: { start
     maintenanceSignature.current = signature;
     acceptedMaintenance.current = next.maintenance;
     managerRevision.current = revision;
-    const skills = reuseSkillRows(acceptedSkills.current?.skills, next.skills);
+    const skills = workspaceSkills(acceptedSkills.current, { skills: next.skills, skillRowsDigest: next.skillRowsDigest });
     acceptedSkills.current = { skills, skillRowsDigest: next.skillRowsDigest };
     setManagerSnapshot(skills === next.skills ? next : { ...next, skills });
     return false;

@@ -2347,10 +2347,15 @@ impl ManagerRuntime for WorkerHook {
             .map_err(|_| "Task merge lock failed")?;
         let history_changed =
             worker.management_undo != base.undo || worker.management_redo != base.redo;
-        let summary_only = self.action == "check_now"
+        let check = self.action == "check_now"
             && !history_changed
-            && same_state_except_check_summary(&base.state, &worker.state)
+            && same_check_context(&base.state, &worker.state)
             && valid_summary_merge_state(&base.state);
+        let summary_only = check && base.state.skills == worker.state.skills;
+        let times_only = check
+            && !summary_only
+            && base.state.check_summary == worker.state.check_summary
+            && check_columns::times_only(&base.state.skills, &worker.state.skills);
         if !summary_only {
             validate_observations(&base.state, &worker.state, &self.action)?;
         }
@@ -2393,6 +2398,23 @@ impl ManagerRuntime for WorkerHook {
                 }
             }
             base.state.check_summary.clone_from(summary);
+            return Ok(());
+        }
+        // Keep the two already validated catalogs when only timestamps changed.
+        // Any intervening edit still goes through the ordinary three-way merge.
+        if times_only && manager.state == base.state {
+            crate::local::validate_local_record_commit(
+                &manager,
+                &manager.state,
+                &worker.state,
+                &self.action,
+            )?;
+            check_columns::copy_times(&worker.state.skills, &mut manager.state.skills);
+            if let Err(error) = manager.save() {
+                check_columns::copy_times(&base.state.skills, &mut manager.state.skills);
+                return Err(error);
+            }
+            check_columns::copy_times(&worker.state.skills, &mut base.state.skills);
             return Ok(());
         }
         let merged = if history_changed
@@ -2658,9 +2680,9 @@ impl WorkerHook {
     }
 }
 
-fn same_state_except_check_summary(before: &State, after: &State) -> bool {
+fn same_check_context(before: &State, after: &State) -> bool {
     let State {
-        skills,
+        skills: _,
         sources,
         connections,
         settings,
@@ -2670,8 +2692,7 @@ fn same_state_except_check_summary(before: &State, after: &State) -> bool {
         check_generation,
         check_summary: _,
     } = before;
-    skills == &after.skills
-        && sources == &after.sources
+    sources == &after.sources
         && connections == &after.connections
         && settings == &after.settings
         && local_roots == &after.local_roots
@@ -4941,6 +4962,107 @@ mod tests {
         assert_eq!(result["checkSummary"]["changed"], false);
         assert_eq!(service.snapshot().unwrap()["stateRevision"], revision);
         assert!(service.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn clock_merge_requires_exact_non_time_fields_and_valid_clock_pairs() {
+        let rows: Vec<_> = (0..512)
+            .map(|id| json!({"id":id.to_string(),"lastChecked":"a","lastLocalCheckedAt":"a","extra":null}))
+            .collect();
+        let mut next = rows.clone();
+        next[0]["lastChecked"] = json!("b");
+        assert!(check_columns::times_only(&rows, &next));
+        assert!(!check_columns::times_only(&rows, &next[1..]));
+        next.swap(1, 2);
+        assert!(!check_columns::times_only(&rows, &next));
+        next.swap(1, 2);
+        next[1]["lastLocalCheckedAt"] = Value::Null;
+        assert!(!check_columns::times_only(&rows, &next));
+        next[1]["lastLocalCheckedAt"] = json!("b");
+        next[1]["extra"] = json!({"runtimeFiles":["other"]});
+        assert!(!check_columns::times_only(&rows, &next));
+        next[1].as_object_mut().unwrap().remove("extra");
+        next[1]["different"] = Value::Null;
+        assert!(!check_columns::times_only(&rows, &next));
+    }
+
+    #[test]
+    fn clock_save_reuses_rows_and_recovers_after_failed_write() {
+        fn refresh(manager: &mut Manager, request: &Value) -> Result<Value, String> {
+            if let Some(id) = request["hold"].as_str() {
+                hold(id)?;
+            }
+            for row in &mut manager.state.skills {
+                row["lastChecked"] = request["time"].clone();
+                row["lastLocalCheckedAt"] = request["time"].clone();
+            }
+            manager.save()?;
+            manager.state.check_summary = json!({"time":request["time"]});
+            manager.save()?;
+            Ok(Value::Null)
+        }
+        let (dir, service) = fixture();
+        let address = {
+            let mut manager = service.manager.lock().unwrap();
+            manager.state.skills = (0..1000)
+                .map(|i| json!({"id":format!("s{i}"),"lastChecked":"old","lastLocalCheckedAt":"old","favorite":false}))
+                .collect();
+            manager.save().unwrap();
+            manager.state.skills.as_ptr() as usize
+        };
+        let start = |time: &str, latch: Option<&str>| {
+            let task = service
+                .start(
+                    json!({"action":"check_now","time":time,"hold":latch}),
+                    None,
+                    None,
+                    false,
+                    false,
+                    refresh,
+                )
+                .unwrap();
+            task["id"].as_str().unwrap().to_owned()
+        };
+        let db = rusqlite::Connection::open(dir.path().join("manager.sqlite3")).unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER reject_clock BEFORE UPDATE ON app_state
+             BEGIN SELECT RAISE(ABORT, 'clock save failed'); END;",
+        )
+        .unwrap();
+        let before = service.snapshot().unwrap();
+        assert!(service
+            .wait(&start("first", None))
+            .unwrap_err()
+            .contains("clock save failed"));
+        let failed = service.snapshot().unwrap();
+        assert_eq!(failed["stateRevision"], before["stateRevision"]);
+        assert_eq!(failed["skills"], before["skills"]);
+        db.execute_batch("DROP TRIGGER reject_clock;").unwrap();
+        service.wait(&start("second", None)).unwrap();
+        {
+            let manager = service.manager.lock().unwrap();
+            assert_eq!(manager.state.skills.as_ptr() as usize, address);
+            assert!(manager
+                .state
+                .skills
+                .iter()
+                .all(|s| s["lastChecked"] == "second" && s["lastLocalCheckedAt"] == "second"));
+            assert_eq!(manager.state.check_summary["time"], "second");
+        }
+        let (latch_id, latch) = new_latch();
+        let id = start("third", Some(&latch_id));
+        entered(&latch);
+        {
+            let mut manager = service.manager.lock().unwrap();
+            manager.state.skills[13]["favorite"] = json!(true);
+            manager.save().unwrap();
+        }
+        release(&latch);
+        service.wait(&id).unwrap();
+        let manager = service.manager.lock().unwrap();
+        assert_eq!(manager.state.skills[13]["favorite"], true);
+        assert_eq!(manager.state.skills[13]["lastChecked"], "third");
+        assert!(Manager::new(dir.path().into()).unwrap().state == manager.state);
     }
 
     #[test]

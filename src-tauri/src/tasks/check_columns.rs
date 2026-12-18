@@ -14,6 +14,36 @@ const MIN_ROWS: usize = 512;
 #[derive(Default)]
 pub(super) struct CheckColumns(Mutex<Weak<Vec<u8>>>);
 
+// Only an existing pair of clock strings may change. Even a missing field
+// replaced with null, a reordered row or a new audit must use the full merge.
+pub(super) fn times_only(before: &[Value], after: &[Value]) -> bool {
+    before.len() >= MIN_ROWS
+        && before.len() == after.len()
+        && before.iter().zip(after).all(|(old, next)| {
+            let (Some(old), Some(next)) = (old.as_object(), next.as_object()) else {
+                return false;
+            };
+            old.len() == next.len()
+                && TIMES.iter().all(|key| {
+                    old.get(*key).is_some_and(Value::is_string)
+                        && next.get(*key).is_some_and(Value::is_string)
+                })
+                && old.iter().all(|(key, value)| {
+                    TIMES.contains(&key.as_str()) || next.get(key) == Some(value)
+                })
+        })
+}
+
+pub(super) fn copy_times(from: &[Value], to: &mut [Value]) {
+    for (source, target) in from.iter().zip(to) {
+        for key in TIMES {
+            if let (Value::String(time), Value::String(slot)) = (&source[key], &mut target[key]) {
+                slot.clone_from(time);
+            }
+        }
+    }
+}
+
 struct Without<'a>(&'a Map<String, Value>, &'a [&'a str]);
 
 impl Serialize for Without<'_> {

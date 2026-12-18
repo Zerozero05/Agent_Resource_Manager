@@ -12,14 +12,15 @@ export async function readWorkspaceSnapshot(
   const { skillTimes, ...state } = value as { skillTimes: unknown; skillRowsDigest?: string };
   if (!base.skillRowsDigest || state.skillRowsDigest !== base.skillRowsDigest ||
       !Array.isArray(skillTimes) || skillTimes.length !== base.skills.length) return read({});
-  const skills = [];
+  let skills = base.skills;
   for (let i = 0; i < skillTimes.length; i++) {
     const row = base.skills[i] as { id: string; lastChecked?: string; lastLocalCheckedAt?: string };
     const times = skillTimes[i];
     if (!Array.isArray(times) || times.length !== 3 || typeof times[0] !== 'string' || times[0] !== row?.id ||
         typeof times[1] !== 'string' || typeof times[2] !== 'string') return read({});
-    skills.push(times[1] === row.lastChecked && times[2] === row.lastLocalCheckedAt
-      ? row : { ...row, lastChecked: times[1], lastLocalCheckedAt: times[2] });
+    if (times[1] === row.lastChecked && times[2] === row.lastLocalCheckedAt) continue;
+    if (skills === base.skills) skills = base.skills.slice();
+    skills[i] = { ...row, lastChecked: times[1], lastLocalCheckedAt: times[2] };
   }
   return { ...state, skills };
 }
@@ -61,4 +62,11 @@ export function reuseSkillRows(previous: unknown, incoming: unknown[]): unknown[
   const rows = incoming.map((row, i) => previous[i]?.id === (row as { id?: string } | null)?.id
     ? reuseJson(previous[i], row) : row);
   return rows.every((row, i) => row === previous[i]) ? previous : rows;
+}
+
+export function workspaceSkills(previous: SkillReadBase | undefined, incoming: SkillReadBase) {
+  // Matching digests already share every non-clock field after a compact read.
+  // Always prefer the incoming times, even if another reply arrived meanwhile.
+  if (previous?.skillRowsDigest && previous.skillRowsDigest === incoming.skillRowsDigest) return incoming.skills;
+  return reuseSkillRows(previous?.skills, incoming.skills);
 }

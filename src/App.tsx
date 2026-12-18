@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, lazy, memo, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
@@ -49,7 +49,7 @@ import { appendProblemNotice, type FeedbackNotice } from './operation-problems';
 import { OperationSummary } from './OperationSummary';
 import { DestinationChoice } from './DestinationChoice';
 import { destinationAfterPicker, destinationDraft, destinationReady, type DestinationDraft } from './destination';
-import { CLIENT_MANAGEMENT_COPY, clientConnectionResultStatus, clientConnectionResultText, clientEntryReady, indexSkillClients } from './client-selection';
+import { CLIENT_MANAGEMENT_COPY, clientConnectionResultStatus, clientConnectionResultText, clientEntryReady, indexSkillClients, type SkillClientEntry } from './client-selection';
 import { captureSectionFolds, restoreSectionFolds } from './folds';
 import { paneScrollScale, type PaneNavigationPatch, type WorkspaceNavigation } from './workspace';
 import { useExportSelection, type ExportSelectionDraft } from './useExportSelection';
@@ -323,6 +323,60 @@ function ChangeSummary({ skill }: { skill: Skill }) {
   const paths = [...new Set(changes.map(file => file.path))];
   return <div className="change-file-summary" title={[skill.comparisonNote, ...changes.map(file => `${file.path} · ${CHANGES[file.change] || file.change}`)].filter(Boolean).join('\n')}><strong>{paths.length} 个差异文件</strong><span>{paths.slice(0, 2).join('、')}{paths.length > 2 ? ` 等 ${paths.length} 项` : ''}</span></div>;
 }
+
+type LibraryMenuEvent = React.MouseEvent<HTMLButtonElement> | React.KeyboardEvent<HTMLButtonElement>;
+type RowEvents = {
+  select(id: string, click?: boolean): void;
+  chooseRow(id: string, checked: boolean, range: boolean): void;
+  dragPointer(event: React.PointerEvent): void;
+  startSkillDrag(event: React.DragEvent, skill: Skill): void;
+  endSkillDrag(): void;
+  openDetail(skill: Skill, section?: 'docs' | 'files' | 'source'): void;
+  toggleFavorite(skill: Skill): void;
+  external(url: string): void;
+  openFolder(skill: Skill): void;
+  openClient(client: string, skill: Skill): void;
+  menuToggle(event: LibraryMenuEvent, menu: Omit<OpenMenu, 'anchor'>): void;
+  openActions(event: LibraryMenuEvent, skill: Skill): void;
+};
+type RowControls = { skill: Skill; events: React.RefObject<RowEvents>; expanded: boolean };
+
+function RowClients({ skill, events, expanded, entries }: RowControls & { entries?: SkillClientEntry[] }) {
+  if (!entries?.length) return null;
+  return <SkillClientLinks entries={entries} name={skillName(skill)} menuId={`skill-clients-${skill.id}`} expanded={expanded}
+    onMenu={(event, menu) => events.current.menuToggle(event, menu)} onOpen={client => events.current.openClient(client, skill)} />;
+}
+
+function RowActions({ skill, events, expanded }: RowControls) {
+  const open = (event: LibraryMenuEvent) => events.current.openActions(event, skill);
+  const label = `${skillName(skill)} 的操作`;
+  return <Button className="table-action" variant="ghost" draggable={false} aria-label={label} title={label}
+    aria-haspopup="menu" aria-expanded={expanded} onClick={open} onKeyDown={open}>操作{rowIcons.menu}</Button>;
+}
+
+const SkillTableRow = memo(function SkillTableRow({ skill, current, checked, busy, showCategory, category, color, entries, actionsOpen, clientsOpen, events }: {
+  skill: Skill; current: boolean; checked: boolean; busy: boolean;
+  showCategory: boolean; category?: Category; color?: CategoryColor; entries?: SkillClientEntry[];
+  actionsOpen: boolean; clientsOpen: boolean; events: React.RefObject<RowEvents>;
+}) {
+  const status = displayStatus(skill);
+  const hasNotice = ['changed', 'review', 'problem'].includes(status.group);
+  return <tr data-skill-id={skill.id} tabIndex={0} className={`skill-table-row ${current ? 'is-current' : ''} ${checked ? 'is-checked' : ''}`} draggable={!busy && checked} onPointerDownCapture={event => events.current.dragPointer(event)} onDragStart={event => events.current.startSkillDrag(event, skill)} onDragEnd={() => events.current.endSkillDrag()} onClick={() => events.current.select(skill.id, true)} onFocus={event => { if (event.target === event.currentTarget) events.current.select(skill.id); }}>
+    <td className="select-column"><input type="checkbox" draggable={false} aria-label={`选择 ${skillName(skill)}`} checked={checked} disabled={busy} onClick={event => { event.stopPropagation(); events.current.chooseRow(skill.id, event.currentTarget.checked, event.shiftKey); }} onChange={() => {}} /></td>
+    <td className="skill-name-cell skill-drag-zone"><button className="icon-button skill-drag-handle" draggable={!busy} disabled={busy} aria-label={`拖动 ${skillName(skill)} 归类`} title="拖入侧栏分类；勾选后拖动选中行可批量归类" onClick={event => event.stopPropagation()} onDragStart={event => events.current.startSkillDrag(event, skill)} onDragEnd={() => events.current.endSkillDrag()}>{rowIcons.grip}</button>
+      <div className="skill-name-heading"><button className="skill-name-button" title={skillName(skill)} onClick={() => events.current.openDetail(skill)}>{skill.readOnly ? rowIcons.locked : rowIcons.file}<strong>{skillName(skill)}</strong></button><button className={`icon-button favorite-button ${skill.favorite ? 'is-favorite' : ''}`} draggable={false} aria-label={`${skill.favorite ? '取消收藏' : '收藏'} ${skillName(skill)}`} aria-pressed={!!skill.favorite} title={skill.favorite ? '取消收藏；原分类保持不变' : '收藏此 Skill'} disabled={busy} onClick={event => { event.stopPropagation(); void events.current.toggleFavorite(skill); }}>{skill.favorite ? rowIcons.favorite : rowIcons.star}</button></div>
+      <div className="skill-list-caption">{skill.categoryId && showCategory && <CategoryChip category={category} color={color} className="table-category-chip" />}<span className="skill-table-description" title={skill.description || undefined}>{skill.description || ''}</span></div>
+    </td>
+    <td className="skill-source-cell"><div className="skill-source-links">{skill.repo && <button className="source-path-link" draggable={false} title={remoteDirectoryUrl(skill)} onClick={event => { event.stopPropagation(); void events.current.external(remoteDirectoryUrl(skill)); }}>{rowIcons.repo}<span className="skill-source-path"><bdi>{skill.repo}{skill.remotePath ? `/${skill.remotePath}` : ''}</bdi></span>{skill.private && <LockKeyhole size={10} />}</button>}{skill.localPath && <button className={`source-path-link local-source-link ${skill.repo ? 'is-icon' : ''}`} draggable={false} title={skill.localPath} aria-label="打开本地文件夹" aria-description={skill.localPath} disabled={busy} onClick={event => { event.stopPropagation(); void events.current.openFolder(skill); }}>{rowIcons.folder}{!skill.repo && <span className="skill-source-path"><bdi>{skill.localPath}</bdi></span>}</button>}{!skill.repo && !skill.localPath && <span className="muted">未知来源</span>}</div><RowClients skill={skill} events={events} entries={entries} expanded={clientsOpen} /></td>
+    <td className="skill-status-cell">
+      <Badge skill={skill} />
+      {hasNotice && <button type="button" className="table-row-notice list-notice-link" title={statusExplanation(skill)} onClick={event => { event.stopPropagation(); events.current.openDetail(skill, 'source'); }}><span>{skill.error ? skillErrorSummary(skill) : status.detail}</span><ChevronRight size={12} /></button>}
+      {!skill.error && (!!skill.localNotice || !!skill.untrackedFiles?.length || hasRuntimeAttention(skill.runtimeIssues) && !hasNotice) && <button type="button" className="table-row-notice list-notice-link" title={skill.localNotice || statusExplanation(skill)} onClick={event => { event.stopPropagation(); events.current.openDetail(skill, 'files'); }}><CircleHelp size={12} /><span>{skill.untrackedFiles?.length ? `额外文件 ${skill.untrackedFiles.length}` : skill.localNotice || `文件问题 ${runtimeAttentionCount(skill.runtimeIssues)}`}</span></button>}
+    </td>
+    <td className="skill-version-cell" title={skill.version || '来源未提供版本信息'}>{skill.version ? `v${skill.version.replace(/^v/, '')}` : <span aria-label="版本未知">—</span>}</td>
+    <td className="skill-row-actions"><div><RowActions skill={skill} events={events} expanded={actionsOpen} /></div></td>
+  </tr>;
+});
 
 export default function SessionApp() {
   const session = useWorkspaceSession();
@@ -1469,14 +1523,12 @@ export default function SessionApp() {
       sessionRef.current.goHome('clients', client, skillId);
     }
   }
+  function openClient(client: string, skill: Skill) {
+    if (CLIENTS.some(item => item.id === client)) viewClientConnections(client, skill.id);
+    else openDetail(skill, 'source');
+  }
   function renderSkillClients(skill: Skill) {
-    const entries = skillClients.get(skill.id);
-    if (!entries?.length) return null;
-    const menuId = `skill-clients-${skill.id}`;
-    return <SkillClientLinks entries={entries} name={skillName(skill)} menuId={menuId} expanded={floatingMenu?.id === menuId} onMenu={menuToggle} onOpen={client => {
-      if (CLIENTS.some(item => item.id === client)) viewClientConnections(client, skill.id);
-      else openDetail(skill, 'source');
-    }} />;
+    return <RowClients skill={skill} events={rowEvents} entries={skillClients.get(skill.id)} expanded={floatingMenu?.id === `skill-clients-${skill.id}`} />;
   }
   const busy = !!modal && (pendingContexts.some(item => item.modal === modal) || resumingIds.length > 0);
   const savedAppearance = normalizeAppearance(state.settings);
@@ -1503,19 +1555,28 @@ export default function SessionApp() {
       { id: 'forget', label: '移除管理记录…', disabled, title: '保留原文件、客户端实际连接和 GitHub 内容；停止自动导入此项。', action: () => setModal({ kind: 'forget', skill }) },
     ];
   }
-  function renderSkillRowActions(skill: Skill) {
+  function openActions(event: LibraryMenuEvent, skill: Skill) {
     const id = `skill-actions:${skill.id}`, label = `${skillName(skill)} 的操作`;
-    const open = (event: React.MouseEvent<HTMLButtonElement> | React.KeyboardEvent<HTMLButtonElement>) => {
-      menuToggle(event, { id, label, items: [
-        { id: 'view', label: '查看详情', action: () => openDetail(skill) },
-        ...(skill.localPath ? [{ id: 'edit', label: '编辑', title: `在外部编辑器中编辑 ${skillName(skill)}`,
-          disabled: busy || skill.readOnly, action: () => void perform('正在打开编辑器', 'open_local', { skillId: skill.id }) }] : []),
-        ...(skill.sourceId ? [{ id: 'transfer', label: skill.localPath ? '更新' : '下载', title: skill.localPath ? '先预览差异，再决定是否应用更新' : '选择运行文件并预览下载',
-          disabled: busy || skill.readOnly || skill.remoteMissing, action: () => void (skill.localPath ? previewUpdate(skill) : selectOperation(skill, 'install')) }] : []),
-      ] });
-    };
-    return <Button className="table-action" variant="ghost" draggable={false} aria-label={label} title={label}
-      aria-haspopup="menu" aria-expanded={floatingMenu?.id === id} onClick={open} onKeyDown={open}>操作{rowIcons.menu}</Button>;
+    menuToggle(event, { id, label, items: [
+      { id: 'view', label: '查看详情', action: () => openDetail(skill) },
+      ...(skill.localPath ? [{ id: 'edit', label: '编辑', title: `在外部编辑器中编辑 ${skillName(skill)}`,
+        disabled: busy || skill.readOnly, action: () => void perform('正在打开编辑器', 'open_local', { skillId: skill.id }) }] : []),
+      ...(skill.sourceId ? [{ id: 'transfer', label: skill.localPath ? '更新' : '下载', title: skill.localPath ? '先预览差异，再决定是否应用更新' : '选择运行文件并预览下载',
+        disabled: busy || skill.readOnly || skill.remoteMissing, action: () => void (skill.localPath ? previewUpdate(skill) : selectOperation(skill, 'install')) }] : []),
+    ] });
+  }
+  // Row content depends only on its visible data. Event handlers still see the
+  // latest committed selection, page, draft and command state.
+  const handlers: RowEvents = {
+    select(id, click) { if (!click || Date.now() >= dragSuppressedUntil.current) setSelectedId(id); },
+    chooseRow, dragPointer, startSkillDrag, endSkillDrag, openDetail, toggleFavorite,
+    external, openFolder, openClient, menuToggle, openActions,
+  };
+  const rowEvents = useRef(handlers);
+  useLayoutEffect(() => { rowEvents.current = handlers; });
+  const showRowCategory = !categories.some(item => item.id === categoryFilter);
+  function renderSkillRowActions(skill: Skill) {
+    return <RowActions skill={skill} events={rowEvents} expanded={floatingMenu?.id === `skill-actions:${skill.id}`} />;
   }
   const categoryPanel = isHome && <section className="category-panel" aria-label="Skill 分类">
     <div className="category-heading"><strong>分类</strong><button className="icon-button" aria-label="创建分类" title="创建分类" disabled={busy} onClick={() => editCategory()}><Plus size={16} /></button>{compactSidebar && <button className="icon-button" aria-label="关闭分类面板" onClick={() => setSidebarFlyout(false)}><X size={15} /></button>}</div>
@@ -2017,21 +2078,12 @@ export default function SessionApp() {
           {!ready ? <Empty icon={<LoaderCircle className="spin" size={28} />} title="正在读取技能库" /> : !state.skills.length ? <Empty title="从你的第一个 Skill 开始"><p>连接本地文件夹，或添加 GitHub 仓库。<br />已有文件留在原位置，由你决定每次变化。</p><div className="empty-actions"><Button variant="primary" onClick={() => setModal({ kind: 'local' })}><FolderOpen size={16} />添加本地目录</Button><Button onClick={() => setModal({ kind: 'github' })}><Github size={16} />连接 GitHub</Button></div><span className="microcopy">本地管理无需登录 GitHub</span></Empty> : !categoryTotal && !matching.length ? <Empty icon={<Folder size={27} />} title={categoryFilter === 'favorites' ? '还没有收藏 Skill' : '分类中还没有 Skill'}><p>{categoryFilter === 'favorites' ? '点击 Skill 名称旁的星标即可收藏，原分类保持不变。' : '从“全部 Skills”拖入 Skill，或勾选后使用“归入分类”。'}</p><Button variant="ghost" onClick={() => selectCategory('all')}>浏览全部 Skills</Button></Empty> : !matching.length ? null : libraryMode === 'list' ? <>
             <div className="skill-table-scroll" ref={tableRef} tabIndex={0} role="region" aria-label="可横向滚动的 Skill 列表" onKeyDown={tableKeys}>
               <table className="skill-table"><thead><tr><th className="select-column"><input type="checkbox" aria-label="选择本页全部 Skill" checked={!!pageSkillIds.length && visibleChecked.length === pageSkillIds.length} disabled={busy} onChange={event => { setCheckedSkills(event.target.checked ? pageSkillIds : []); selectionAnchor.current = pageSkillIds[0] || null; }} /></th><th scope="col">名称与用途</th><th scope="col">来源与客户端</th><th scope="col">状态</th><th scope="col">版本</th><th scope="col" className="actions-column">操作</th></tr></thead>
-              <tbody>{libraryResult.items.map(skill => <tr key={skill.id} data-skill-id={skill.id} tabIndex={0} className={`skill-table-row ${selectedId === skill.id ? 'is-current' : ''} ${visibleChecked.includes(skill.id) ? 'is-checked' : ''}`} draggable={!busy && visibleChecked.includes(skill.id)} onPointerDownCapture={dragPointer} onDragStart={event => startSkillDrag(event, skill)} onDragEnd={endSkillDrag} onClick={() => { if (Date.now() >= dragSuppressedUntil.current) setSelectedId(skill.id); }} onFocus={event => { if (event.target === event.currentTarget) setSelectedId(skill.id); }}>
-                <td className="select-column"><input type="checkbox" draggable={false} aria-label={`选择 ${skillName(skill)}`} checked={visibleChecked.includes(skill.id)} disabled={busy} onClick={event => { event.stopPropagation(); chooseRow(skill.id, event.currentTarget.checked, event.shiftKey); }} onChange={() => {}} /></td>
-                <td className="skill-name-cell skill-drag-zone"><button className="icon-button skill-drag-handle" draggable={!busy} disabled={busy} aria-label={`拖动 ${skillName(skill)} 归类`} title="拖入侧栏分类；勾选后拖动选中行可批量归类" onClick={event => event.stopPropagation()} onDragStart={event => startSkillDrag(event, skill)} onDragEnd={endSkillDrag}>{rowIcons.grip}</button>
-                  <div className="skill-name-heading"><button className="skill-name-button" title={skillName(skill)} onClick={() => openDetail(skill)}>{skill.readOnly ? rowIcons.locked : rowIcons.file}<strong>{skillName(skill)}</strong></button><button className={`icon-button favorite-button ${skill.favorite ? 'is-favorite' : ''}`} draggable={false} aria-label={`${skill.favorite ? '取消收藏' : '收藏'} ${skillName(skill)}`} aria-pressed={!!skill.favorite} title={skill.favorite ? '取消收藏；原分类保持不变' : '收藏此 Skill'} disabled={busy} onClick={event => { event.stopPropagation(); void toggleFavorite(skill); }}>{skill.favorite ? rowIcons.favorite : rowIcons.star}</button></div>
-                  <div className="skill-list-caption">{skill.categoryId && !categories.some(item => item.id === categoryFilter) && <CategoryChip category={categories.find(category => category.id === skill.categoryId)} color={resolvedCategoryColors.get(skill.categoryId)} className="table-category-chip" />}<span className="skill-table-description" title={skill.description || undefined}>{skill.description || ''}</span></div>
-                </td>
-                <td className="skill-source-cell"><div className="skill-source-links">{skill.repo && <button className="source-path-link" draggable={false} title={remoteDirectoryUrl(skill)} onClick={event => { event.stopPropagation(); void external(remoteDirectoryUrl(skill)); }}>{rowIcons.repo}<span className="skill-source-path"><bdi>{skill.repo}{skill.remotePath ? `/${skill.remotePath}` : ''}</bdi></span>{skill.private && <LockKeyhole size={10} />}</button>}{skill.localPath && <button className={`source-path-link local-source-link ${skill.repo ? 'is-icon' : ''}`} draggable={false} title={skill.localPath} aria-label="打开本地文件夹" aria-description={skill.localPath} disabled={busy} onClick={event => { event.stopPropagation(); void openFolder(skill); }}>{rowIcons.folder}{!skill.repo && <span className="skill-source-path"><bdi>{skill.localPath}</bdi></span>}</button>}{!skill.repo && !skill.localPath && <span className="muted">未知来源</span>}</div>{renderSkillClients(skill)}</td>
-                <td className="skill-status-cell">
-                  <Badge skill={skill} />
-                  {['changed', 'review', 'problem'].includes(displayStatus(skill).group) && <button type="button" className="table-row-notice list-notice-link" title={statusExplanation(skill)} onClick={event => { event.stopPropagation(); openDetail(skill, 'source'); }}><span>{skill.error ? skillErrorSummary(skill) : displayStatus(skill).detail}</span><ChevronRight size={12} /></button>}
-                  {!skill.error && (!!skill.localNotice || !!skill.untrackedFiles?.length || hasRuntimeAttention(skill.runtimeIssues) && !['changed', 'review', 'problem'].includes(displayStatus(skill).group)) && <button type="button" className="table-row-notice list-notice-link" title={skill.localNotice || statusExplanation(skill)} onClick={event => { event.stopPropagation(); openDetail(skill, 'files'); }}><CircleHelp size={12} /><span>{skill.untrackedFiles?.length ? `额外文件 ${skill.untrackedFiles.length}` : skill.localNotice || `文件问题 ${runtimeAttentionCount(skill.runtimeIssues)}`}</span></button>}
-                </td>
-                <td className="skill-version-cell" title={skill.version || '来源未提供版本信息'}>{skill.version ? `v${skill.version.replace(/^v/, '')}` : <span aria-label="版本未知">—</span>}</td>
-                <td className="skill-row-actions"><div>{renderSkillRowActions(skill)}</div></td>
-              </tr>)}</tbody></table>
+              <tbody>{libraryResult.items.map(skill => <SkillTableRow key={skill.id} skill={skill} current={selectedId === skill.id}
+                checked={visibleChecked.includes(skill.id)} busy={busy} events={rowEvents}
+                showCategory={showRowCategory} category={categories.find(category => category.id === skill.categoryId)}
+                color={skill.categoryId ? resolvedCategoryColors.get(skill.categoryId) : undefined}
+                entries={skillClients.get(skill.id)} clientsOpen={floatingMenu?.id === `skill-clients-${skill.id}`}
+                actionsOpen={floatingMenu?.id === `skill-actions:${skill.id}`} />)}</tbody></table>
             </div>
           </> : libraryMode === 'cards' ? <LibraryCards items={libraryResult.items} selectedIds={visibleChecked} categories={categories} showCategory={!categories.some(item => item.id === categoryFilter)} onChoose={chooseRow} onSelectAll={() => { setCheckedSkills(pageSkillIds); selectionAnchor.current ||= pageSkillIds[0] || null; }} onOpenSkill={openDetail} onToggleFavorite={skill => void toggleFavorite(skill)} onDragStart={(event, skill) => { blockedDrag.current = false; startSkillDrag(event, skill); }} onDragEnd={endSkillDrag} disabled={busy} renderClients={renderSkillClients} renderActions={renderSkillRowActions} renderSource={skill => <>{skill.repo && <button className="source-path-link" draggable={false} title={remoteDirectoryUrl(skill)} onClick={event => { event.stopPropagation(); void external(remoteDirectoryUrl(skill)); }}><Github size={13} /><span>{skill.repo}{skill.remotePath ? `/${skill.remotePath}` : ''}</span>{skill.private && <LockKeyhole size={10} />}</button>}{skill.localPath && <button className={`source-path-link local-source-link ${skill.repo ? 'is-icon' : ''}`} draggable={false} title={skill.localPath} aria-label="打开本地文件夹" disabled={busy} onClick={event => { event.stopPropagation(); void openFolder(skill); }}><FolderOpen size={13} />{!skill.repo && <span>{skill.localPath}</span>}</button>}{!skill.repo && !skill.localPath && <span className="muted">未知来源</span>}</>} /> : <div className="library-body library-detail-layout"><section className="skill-list" aria-label="Skill 列表">{libraryResult.items.map(skill => <div className="detail-row-drag-handle" key={skill.id} data-skill-id={skill.id} tabIndex={-1}><button className="icon-button skill-drag-handle" draggable={!busy} disabled={busy} aria-label={`拖动 ${skillName(skill)} 归类`} title="拖入侧栏分类" onDragStart={event => startSkillDrag(event, skill)} onDragEnd={endSkillDrag}><GripVertical size={16} /></button><button className={`skill-row ${selectedId === skill.id ? 'selected' : ''}`} onClick={() => { setSelectedId(skill.id); setTab('docs'); }}><div className="skill-row-top"><span className={`skill-avatar ${skill.readOnly ? 'readonly' : ''}`}>{skill.readOnly ? <LockKeyhole size={18} /> : <FileCode2 size={18} />}</span><div className="skill-row-name"><strong>{skillName(skill)}</strong></div><ChevronRight size={15} className="row-chevron" /></div>{skill.description && <p>{skill.description}</p>}<div className="skill-row-bottom"><Badge skill={skill} />{skill.categoryId && !categories.some(item => item.id === categoryFilter) && <CategoryChip category={categories.find(category => category.id === skill.categoryId)} color={resolvedCategoryColors.get(skill.categoryId)} />}<span className="row-origin">{skill.localPath && <Folder size={12} />}{skill.sourceId && <Github size={12} />}{skill.version ? `v${skill.version.replace(/^v/, '')}` : ''}</span></div>{skill.error && <div className="row-error"><CircleAlert size={12} />检查失败</div>}</button></div>)}</section>{renderDetailPanel()}</div>}
           {!!state.skills.length && <div className="library-pagination"><span className="library-result-count" role="status">第 {libraryResult.start}–{libraryResult.end} 项 / {libraryResult.total} 项{matching.length !== state.skills.length && `（全库 ${state.skills.length} 项）`}</span><label className="compact-select page-size-select"><span>每页</span><select aria-label="每页 Skill 数量" value={libraryPageSize} disabled={busy} onChange={event => void saveLibraryPreference({ libraryPageSize: Number(event.target.value) as LibraryPageSize })}><option value={20}>20 项</option><option value={50}>50 项</option><option value={100}>100 项</option></select></label><div className="page-navigation"><Button disabled={libraryResult.page <= 1} aria-label="上一页" onClick={() => changeLibraryPage(libraryResult.page - 1)}><ChevronLeft size={15} /></Button><span>{libraryResult.page} / {libraryResult.pageCount} 页</span><Button disabled={libraryResult.page >= libraryResult.pageCount} aria-label="下一页" onClick={() => changeLibraryPage(libraryResult.page + 1)}><ChevronRight size={15} /></Button></div></div>}
