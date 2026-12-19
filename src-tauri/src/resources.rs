@@ -36,6 +36,8 @@ pub(crate) struct ResourceRecord {
 
 pub(crate) enum StoreRequest {
     List,
+    ListForDisplay,
+    Capabilities(String),
     Get(String),
     Insert(Box<ResourceRecord>),
     Replace {
@@ -109,6 +111,27 @@ fn read_one(db: &Connection, id: &str) -> Result<ResourceRecord, String> {
     serde_json::from_str(&payload).map_err(|e| format!("无法读取资源记录，原数据保留：{e}"))
 }
 
+pub(crate) fn read_catalog(db: &Connection) -> Result<Vec<ResourceRecord>, String> {
+    map_catalog(db, |record| record)
+}
+
+fn map_catalog<T>(db: &Connection, map: impl Fn(ResourceRecord) -> T) -> Result<Vec<T>, String> {
+    let mut statement = db
+        .prepare("SELECT payload FROM resource_catalog ORDER BY rowid")
+        .map_err(|e| e.to_string())?;
+    let rows = statement
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+    let mut resources = Vec::new();
+    for row in rows {
+        let payload = row.map_err(|e| e.to_string())?;
+        let record = serde_json::from_str(&payload)
+            .map_err(|e| format!("无法读取资源记录，原数据保留：{e}"))?;
+        resources.push(map(record));
+    }
+    Ok(resources)
+}
+
 /// Called only on the live Manager connection; workers send requests to its writer.
 pub(crate) fn store(
     db: &Connection,
@@ -116,22 +139,34 @@ pub(crate) fn store(
     catalog_revision: u64,
 ) -> Result<Value, String> {
     match request {
-        StoreRequest::List => {
-            let mut statement = db
-                .prepare("SELECT payload FROM resource_catalog ORDER BY rowid")
-                .map_err(|e| e.to_string())?;
-            let rows = statement
-                .query_map([], |r| r.get::<_, String>(0))
-                .map_err(|e| e.to_string())?;
-            let mut resources = Vec::new();
-            for row in rows {
-                let payload = row.map_err(|e| e.to_string())?;
-                resources.push(
-                    serde_json::from_str::<ResourceRecord>(&payload)
-                        .map_err(|e| format!("无法读取资源记录，原数据保留：{e}"))?,
-                );
-            }
-            Ok(json!({"resources":resources}))
+        StoreRequest::List | StoreRequest::ListForDisplay => {
+            // Annotate in the same single-writer read as the records themselves.
+            // Raw internal lists must not include transient scene fields.
+            let scope = matches!(request, StoreRequest::ListForDisplay)
+                .then(|| crate::resource_scenes::eligibility(db))
+                .transpose()?;
+            let resources = map_catalog(db, |record| {
+                let mut value = json!(record);
+                if let Some(scope) = &scope {
+                    scope.annotate_tool(&record.id, record.enabled, &mut value);
+                }
+                value
+            })?;
+            let mut result = json!({});
+            result["resources"] = Value::Array(resources);
+            Ok(result)
+        }
+        StoreRequest::Capabilities(id) => {
+            let record = read_one(db, &id)?;
+            // Preserve the v0.3.0 capabilities reply, including the empty list field.
+            let mut value = json!({"id":id, "enabled":record.enabled, "capabilities":record.capabilities, "resources":null});
+            crate::resource_scenes::eligibility(db)?.annotate_tool(&id, record.enabled, &mut value);
+            value["actions"] = if value["effectiveEnabled"] == true {
+                json!(record.actions)
+            } else {
+                json!([])
+            };
+            Ok(value)
         }
         StoreRequest::Get(id) => Ok(json!(read_one(db, &id)?)),
         mutation => {
@@ -310,7 +345,10 @@ pub(crate) fn update_policy(value: &Value) -> Result<Value, String> {
 pub(crate) fn handle(m: &Manager, request: &Value) -> Result<Option<Value>, String> {
     let action = request["action"].as_str().unwrap_or_default();
     let mut result = match action {
-        "resource_list" => m.resource_store(StoreRequest::List)?,
+        "resource_list" => m.resource_store(StoreRequest::ListForDisplay)?,
+        "resource_capabilities" => {
+            m.resource_store(StoreRequest::Capabilities(text(request, "id", 64, true)?))?
+        }
         "resource_register" => {
             if request.get("ownership").is_some_and(|v| v != "external")
                 || request
@@ -363,16 +401,11 @@ pub(crate) fn handle(m: &Manager, request: &Value) -> Result<Option<Value>, Stri
             };
             m.resource_store(StoreRequest::Insert(Box::new(record)))?
         }
-        "resource_update" | "resource_set_enabled" | "resource_capabilities" => {
+        "resource_update" | "resource_set_enabled" => {
             let id = text(request, "id", 64, true)?;
             let mut record: ResourceRecord =
                 serde_json::from_value(m.resource_store(StoreRequest::Get(id.clone()))?)
                     .map_err(|e| e.to_string())?;
-            if action == "resource_capabilities" {
-                return Ok(Some(
-                    json!({"id":id,"enabled":record.enabled,"actions":record.actions,"capabilities":record.capabilities}),
-                ));
-            }
             let expected = request["expectedRevision"]
                 .as_u64()
                 .filter(|r| *r > 0)

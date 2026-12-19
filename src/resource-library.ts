@@ -1,5 +1,5 @@
-import { changeReason, displayStatus, needsAttention, queryLibrary, type LibraryItem } from './library.ts';
-import { queryResources, resourceKinds, type Resource } from './resources.ts';
+import { changeReason, createLibrarySearch, displayStatus, needsAttention, reviewStatus, type LibraryItem } from './library.ts';
+import { createResourceSearch, resourceState, resourceKinds, type Resource } from './resources.ts';
 import type { LibraryReading } from './library-reading.ts';
 
 export type ResourceLibraryKind = 'all' | 'skills' | 'tools';
@@ -10,44 +10,60 @@ export type ResourceLibraryDraft = {
 export type ResourceLibrarySkill = LibraryItem & { version?: string | null };
 export type ResourceLibraryEntry = {
   id: string; resourceId: string; owner: 'skill' | 'tool'; name: string; originalName: string;
-  description: string; location: string; version?: string | null; categoryId?: string | null;
+  description: string; location: string; local?: string; source?: string; displayName?: string; attention: boolean; comparison?: string; version?: string | null; categoryId?: string | null;
   type: string; status: string; tone: string; statusDetail: string;
 };
 const collator = new Intl.Collator('zh-Hans', { numeric: true, sensitivity: 'base' });
-const failedCapability = (resource: Resource) => resource.capabilities.find(capability => ['failed', 'unavailable', 'needs_login'].includes(capability.status));
 
 export function resourceLibraryEntries(skills: readonly ResourceLibrarySkill[], tools: readonly Resource[]): ResourceLibraryEntry[] {
   const skillEntries = skills.map(skill => {
-    const status = displayStatus(skill);
+    const status = reviewStatus(skill), attention = needsAttention(skill);
+    const source = [skill.repo, skill.remotePath].filter(Boolean).join('/');
     return {
       id: `skill:${skill.id}`, resourceId: skill.id, owner: 'skill' as const,
       name: skill.alias || skill.displayName || skill.name, originalName: skill.name,
-      description: skill.description || '', location: skill.localPath || [skill.repo, skill.remotePath].filter(Boolean).join('/'),
+      description: skill.description || '', location: skill.localPath || source, local: skill.localPath || '', source,
+      displayName: skill.displayName, attention, comparison: displayStatus(skill).detail,
       version: skill.version, categoryId: skill.categoryId, type: 'Skill', status: status.label,
-      tone: status.tone, statusDetail: needsAttention(skill) ? changeReason(skill) : status.detail,
+      tone: status.tone, statusDetail: attention ? changeReason(skill) : status.detail,
     };
   });
   const toolEntries = tools.map(resource => {
-    const problem = failedCapability(resource);
-    const state = !resource.enabled ? '已停用' : resource.effectiveEnabled === false ? '场景未启用' : problem ? '能力需处理' : '已登记';
+    const state = resourceState(resource);
     return {
       id: `tool:${resource.id}`, resourceId: resource.id, owner: 'tool' as const,
       name: resource.alias || resource.name, originalName: resource.name, description: resource.notes,
-      location: resource.rootPath, version: resource.version, type: resource.kind === 'skill' ? 'Skill · 工具登记' : resourceKinds[resource.kind],
-      status: state, tone: resource.enabled && problem ? 'amber' : 'neutral',
-      statusDetail: problem?.reason || (problem ? `${problem.label}需要核对` : state),
+      location: resource.rootPath, local: resource.rootPath, source: resource.repository || '', version: resource.version, type: resource.kind === 'skill' ? 'Skill · 工具登记' : resourceKinds[resource.kind],
+      attention: state.attention, status: state.label, tone: state.attention ? 'amber' : 'neutral',
+      statusDetail: state.detail,
     };
   });
   return [...skillEntries, ...toolEntries].sort((a, b) => collator.compare(a.name, b.name) || a.id.localeCompare(b.id));
 }
 
+/** Build one sorted identity index per inventory. Filtering must not change reading order. */
+export function createResourceLibrary(skills: readonly ResourceLibrarySkill[], tools: readonly Resource[]) {
+  const all = resourceLibraryEntries(skills, tools);
+  const byId = new Map(all.map(entry => [entry.id, entry]));
+  const findSkills = createLibrarySearch(skills), findTools = createResourceSearch(tools);
+  function query(draft: ResourceLibraryDraft) {
+    const includeSkills = draft.kind !== 'tools';
+    // Skill categories narrow the combined inventory, but never constrain tool-only searches.
+    const includeTools = draft.kind === 'tools' || draft.kind === 'all' && draft.category === 'all';
+    const text = draft.query.trim();
+    if (!text && includeSkills && includeTools && !draft.attention) return all;
+    const matchingSkills = includeSkills && (text || draft.category !== 'all')
+      ? new Set(findSkills({ query: text, categoryFilter: draft.category }).map(item => item.id)) : null;
+    const matchingTools = includeTools && text ? new Set(findTools(text, '').map(item => item.id)) : null;
+    return all.filter(entry => (!draft.attention || entry.attention) && (entry.owner === 'skill'
+      ? includeSkills && (!matchingSkills || matchingSkills.has(entry.resourceId))
+      : includeTools && (!matchingTools || matchingTools.has(entry.resourceId))));
+  }
+  return { all, byId, query };
+}
+
 export function queryResourceLibrary(skills: readonly ResourceLibrarySkill[], tools: readonly Resource[], draft: ResourceLibraryDraft): ResourceLibraryEntry[] {
-  const selectedSkills = draft.kind === 'tools' ? [] : queryLibrary(skills, {
-    query: draft.query, categoryFilter: draft.category, statusFilter: draft.attention ? 'attention' : 'all',
-  });
-  // A selected Skill category narrows an all-resource search to that category.
-  const selectedTools = draft.kind === 'skills' || draft.kind === 'all' && draft.category !== 'all' ? [] : queryResources(tools, draft.query, '').filter(resource => !draft.attention || resource.enabled && !!failedCapability(resource));
-  return resourceLibraryEntries(selectedSkills, selectedTools);
+  return createResourceLibrary(skills, tools).query(draft);
 }
 
 export function resourceLibraryDraft(value?: Partial<ResourceLibraryDraft>): ResourceLibraryDraft {

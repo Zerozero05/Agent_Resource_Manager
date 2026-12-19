@@ -176,7 +176,7 @@ fn directory(raw: &str) -> Result<PathBuf, String> {
     Ok(display(&crate::local::canonical(path)?))
 }
 fn relations(m: &Manager, id: &str) -> Result<Value, String> {
-    let v = m.relation_store(crate::resource_relations::StoreRequest::List {
+    let v = m.relation_store(crate::resource_relations::StoreRequest::Inspect {
         endpoint: crate::resource_relations::Endpoint {
             kind: "tool".into(),
             id: id.into(),

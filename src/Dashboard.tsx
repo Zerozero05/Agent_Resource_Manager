@@ -1,9 +1,10 @@
 import { useMemo, type ReactNode } from 'react';
 import { ArrowRight, Box, CircleCheck, Clock3, Github, Layers3, ListTodo, Star } from 'lucide-react';
-import { changeReason, changesGroup, needsAttention, queryLibrary, type LibraryItem } from './library';
+import { changeReason, queryChanges, reviewStatus, type LibraryItem } from './library';
 import { categoryColors, type Category } from './categories';
 import { CategoryChip } from './CategoryColor';
 import { taskStatus, terminalTask, type ManagerTask } from './tasks';
+import { resourceState } from './resources';
 import type { ResourceCatalogueState } from './commands';
 import './dashboard.css';
 
@@ -17,7 +18,7 @@ type Props = {
   ready: boolean;
   canAdd: boolean;
   onView: (view: 'skills' | 'tools' | 'changes' | 'clients') => void;
-  onSkill: (id: string, section?: 'docs' | 'files') => void;
+  onSkill: (id: string, section?: 'docs' | 'files' | 'source') => void;
   onCategory: (id: string) => void;
   onTask: (task: ManagerTask) => void;
   onHistory: () => void;
@@ -53,27 +54,32 @@ function DashboardSection({ label, icon: Icon, title, detail, action, onAction, 
 /** Reads the same snapshots as the library and task service; this view owns no polling. */
 export function Dashboard(props: Props) {
   const { skills, categories, sources, tasks, tools, ready, canAdd, onView, onSkill, onCategory, onTask, onHistory, onSources, onRetryTools, onAdd } = props;
-  const attention = useMemo(() => queryLibrary(skills.filter(needsAttention), { sort: 'status' }), [skills]);
-  const favorites = useMemo(() => skills.filter(skill => skill.favorite).slice(0, 4), [skills]);
+  const attention = useMemo(() => queryChanges(skills), [skills]);
+  const toolsToReview = useMemo(() => tools.resources.reduce((count, tool) => count + Number(resourceState(tool).attention), 0), [tools.resources]);
   const { activeTasks, recentTasks } = useMemo(() => {
     const visible = tasks.filter(task => !task.hidden).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return { activeTasks: visible.filter(task => !terminalTask(task)), recentTasks: visible.filter(terminalTask).slice(0, 5) };
   }, [tasks]);
   const colors = useMemo(() => categoryColors(categories), [categories]);
   const categoryById = useMemo(() => new Map(categories.map(category => [category.id, category])), [categories]);
-  const groups = useMemo(() => {
+  const { groups, favorites, linked } = useMemo(() => {
+    const favorites: LibraryItem[] = [];
+    let linked = 0;
     const counts = new Map<string, number>();
     for (const skill of skills) {
+      if (skill.favorite && favorites.length < 5) favorites.push(skill);
+      if (skill.localPath && skill.sourceId) linked++;
       const id = skill.categoryId && categoryById.has(skill.categoryId) ? skill.categoryId : 'uncategorized';
       counts.set(id, (counts.get(id) || 0) + 1);
     }
-    return [...categories.map(category => ({ id: category.id, name: category.name, count: counts.get(category.id) || 0 })), { id: 'uncategorized', name: '未分类', count: counts.get('uncategorized') || 0 }];
+    const groups = [...categories.map(category => ({ id: category.id, name: category.name, count: counts.get(category.id) || 0 })), { id: 'uncategorized', name: '未分类', count: counts.get('uncategorized') || 0 }];
+    return { groups, favorites, linked };
   }, [skills, categories, categoryById]);
   const orderedSources = useMemo(() => [...sources].sort((a, b) => Number(!!b.error) - Number(!!a.error)).slice(0, 4), [sources]);
   const metrics = [
-    { label: 'Skills', value: ready ? skills.length : '—', hint: ready ? '' : '正在读取', icon: Box, action: () => onView('skills'), tone: 'info' },
-    { label: '工具', value: tools.loaded ? tools.resources.length : '—', hint: tools.loading ? '正在读取' : tools.error ? '读取失败' : tools.stale && tools.loaded ? '上次读取结果' : tools.loaded ? '' : '尚未读取', icon: Layers3, action: () => onView('tools'), tone: 'accent' },
-    { label: '待处理 Skill', value: ready ? attention.length : '—', hint: ready ? '' : '正在读取', icon: ListTodo, action: () => onView('changes'), tone: attention.length ? 'warn' : 'neutral' },
+    { label: 'Skills', value: ready ? skills.length : '—', hint: !ready ? '正在读取' : linked ? `已关联 ${linked}` : '', icon: Box, action: () => onView('skills'), tone: 'info' },
+    { label: '工具', value: tools.loaded ? tools.resources.length : '—', hint: tools.loading ? '正在读取' : tools.error ? '读取失败' : tools.stale && tools.loaded ? '上次读取结果' : !tools.loaded ? '尚未读取' : toolsToReview ? `${toolsToReview} 项需核对` : '', icon: Layers3, action: () => onView('tools'), tone: 'accent' },
+    { label: '待处理 Skill', value: ready ? attention.length : '—', hint: !ready ? '正在读取' : !attention.length && skills.length ? '已处理完毕' : '', icon: ListTodo, action: () => onView('changes'), tone: attention.length ? 'warn' : 'neutral' },
     { label: '后台任务', value: activeTasks.length, hint: '', icon: Clock3, action: onHistory, tone: activeTasks.length ? 'accent' : 'neutral' },
   ];
 
@@ -101,12 +107,12 @@ export function Dashboard(props: Props) {
           </div>
           : !attention.length ? <p className="dashboard-empty dashboard-empty-clear"><CircleCheck size={17} aria-hidden="true" />当前没有待处理的 Skill</p>
           : <ul className="dashboard-list">{attention.slice(0, 5).map(skill => {
-            const group = changesGroup(skill);
+            const status = reviewStatus(skill);
             const reason = changeReason(skill);
             return <li key={skill.id}>
-              <button type="button" className="dashboard-resource" onClick={() => onSkill(skill.id, 'files')}>
+              <button type="button" className="dashboard-resource" onClick={() => onSkill(skill.id, skill.associationPending || status.key === 'unknown_baseline' || status.key === 'remote_missing' ? 'source' : 'files')}>
                 <span><strong>{skill.alias || skill.displayName || skill.name}</strong><small title={reason}>{reason}</small></span>
-                <span className={`badge ${group === 'problem' ? 'red' : 'amber'}`}>{group === 'problem' ? '检查异常' : group === 'changed' ? '有变化' : '待核对'}</span>
+                <span className={`badge ${status.tone}`}>{status.label}</span>
               </button>
             </li>;
           })}</ul>}
@@ -115,8 +121,9 @@ export function Dashboard(props: Props) {
       <DashboardSection label="收藏资源" title="收藏" icon={Star} action="全部收藏" onAction={() => onCategory('favorites')}>
         {favorites.length ? <ul className="dashboard-favorites">{favorites.map(skill => {
           const name = skill.alias || skill.displayName || skill.name;
+          const context = [skill.version && `v${skill.version.replace(/^v/i, '')}`, skill.repo || skill.localPath || (skill.name !== name ? skill.name : '')].filter(Boolean).join(' · ');
           return <li key={skill.id}><button type="button" onClick={() => onSkill(skill.id)}>
-            <strong title={name}>{name}</strong>
+            <span className="favorite-summary"><strong title={name}>{name}</strong>{context && <small title={context}>{context}</small>}</span>
             <CategoryChip category={categoryById.get(skill.categoryId || '')} color={colors.get(skill.categoryId || '')} />
           </button></li>;
         })}</ul> : <p className="dashboard-empty">{ready ? '暂无收藏' : '正在读取收藏…'}</p>}

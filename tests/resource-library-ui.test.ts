@@ -98,3 +98,17 @@ test('failed tool reads preserve partial skill results and retry is explicit', a
   await click(button('重试'));
   assert.equal(retried, 1);
 });
+
+test('an expanded skill discloses the original name, full paths and scoped client navigation', async () => {
+  const clicked: string[] = [];
+  const value = { ...props(), skills: [{ ...skill('same'), alias: '案例', repo: 'owner/repo', remotePath: 'actual/folder', sourceId: 's' }],
+    clients: new Map([['same', [{ client: 'codex', ready: 1, attention: 0 }]]]),
+    onClient: (client: string, id: string) => clicked.push(client + '/' + id) };
+  await mount(value);
+  const disclosure = host.querySelector<HTMLDetailsElement>('[data-owner=skill] details')!;
+  await act(async () => { disclosure.open = true; disclosure.dispatchEvent(new dom.window.Event('toggle')); });
+  for (const text of ['Skill same', 'D:/synthetic/same', 'owner/repo/actual/folder', 'Codex']) assert(disclosure.textContent!.includes(text));
+  assert(!host.querySelector('[data-owner=tool] details')!.textContent!.includes('Codex'));
+  await click(disclosure.querySelector('button')!);
+  assert.deepEqual(clicked, ['codex/same']);
+});

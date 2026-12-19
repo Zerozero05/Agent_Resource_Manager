@@ -1,4 +1,4 @@
-export type ClientSkill = { id: string; name: string; displayName?: string; localPath?: string | null; readOnly?: boolean };
+export type ClientSkill = { id: string; name: string; displayName?: string; alias?: string; localPath?: string | null; readOnly?: boolean };
 export type ClientUsageConfirmation = { client: string; confirmedAt: string; contentFingerprint: string };
 export type ClientConnection = {
   id: string; skillId: string; client: string; path: string; target: string;
@@ -31,7 +31,7 @@ export function clientConnectionResultText(result: ConnectionResult, mode?: 'con
 }
 export type ClientBatchCompletion = { taskId: string; client: string; results: ConnectionResult[] };
 export const CLIENT_OPTIONS = [{ id: 'codex', name: 'Codex', folder: '~/.agents/skills' }, { id: 'claude', name: 'Claude Code', folder: '~/.claude/skills' }, { id: 'cursor', name: 'Cursor', folder: '~/.cursor/skills' }];
-export const clientSkillName = (skill?: ClientSkill) => skill?.displayName || skill?.name || '已移除的 Skill';
+export const clientSkillName = (skill?: ClientSkill) => skill?.alias || skill?.displayName || skill?.name || '已移除的 Skill';
 
 export type SkillClientEntry = { client: string; ready: number; attention: number };
 // An in-place client directory can be healthy without a directory link.
@@ -68,19 +68,33 @@ export function sameReadyClientConnection(skill: ClientSkill, connection: Client
   return connection.client === client && connection.skillId === skill.id && clientEntryReady(connection) && connection.linked !== false
     && !!skill.localPath && !!connection.target && pathIdentity(skill.localPath) === pathIdentity(connection.target);
 }
-export function clientConnectChoices(skills: readonly ClientSkill[], connections: readonly ClientConnection[], client: string, query = ''): ClientSkill[] {
-  const search = query.trim().toLocaleLowerCase();
-  return skills.filter(skill => skill.localPath && !skill.readOnly && !connections.some(connection => sameReadyClientConnection(skill, connection, client))
-    && (!search || `${clientSkillName(skill)} ${skill.name} ${skill.localPath}`.toLocaleLowerCase().includes(search)));
+export function filterClientChoices(skills: readonly ClientSkill[], query: string) {
+  const search = query.trim().toLocaleLowerCase().replaceAll('\\', '/');
+  if (!search) return skills;
+  return skills.filter(skill => [skill.alias, skill.displayName, skill.name, skill.localPath]
+    .filter(Boolean).join(' ').toLocaleLowerCase().replaceAll('\\', '/').includes(search));
+}
+export function clientConnectChoices(skills: readonly ClientSkill[], connections: readonly ClientConnection[], client: string, query = '') {
+  const bySkill = new Map<string, ClientConnection[]>();
+  for (const connection of connections) {
+    if (connection.client !== client) continue;
+    const group = bySkill.get(connection.skillId);
+    if (group) group.push(connection);
+    else bySkill.set(connection.skillId, [connection]);
+  }
+  const available = skills.filter(skill => skill.localPath && !skill.readOnly &&
+    !bySkill.get(skill.id)?.some(connection => sameReadyClientConnection(skill, connection, client)));
+  return filterClientChoices(available, query);
 }
 export function clientConnectionRows(skills: readonly ClientSkill[], connections: readonly ClientConnection[], client: string, query: string, abnormal: boolean, skillId?: string): ClientConnection[] {
-  const search = query.trim().toLocaleLowerCase();
+  const search = query.trim().toLocaleLowerCase().replaceAll('\\', '/');
   const skillsById = search || abnormal ? new Map(skills.map(skill => [skill.id, skill])) : undefined;
   return connections.filter(connection => {
     if (connection.client !== client || (skillId && connection.skillId !== skillId)) return false;
     const skill = skillsById?.get(connection.skillId);
     return (!abnormal || !clientEntryReady(connection, skill))
-      && (!search || `${clientSkillName(skill)} ${connection.target} ${connection.path}`.toLocaleLowerCase().includes(search));
+      && (!search || [clientSkillName(skill), skill?.displayName, skill?.name, skill?.localPath, connection.target, connection.path]
+        .filter(Boolean).join(' ').toLocaleLowerCase().replaceAll('\\', '/').includes(search));
   });
 }
 export function clientSelectionRange(selected: readonly string[], filteredIds: readonly string[], anchorId: string | undefined, targetId: string, checked: boolean, shift: boolean): string[] {

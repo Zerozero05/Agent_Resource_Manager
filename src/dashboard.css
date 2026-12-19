@@ -137,8 +137,8 @@
   flex-wrap: wrap;
   gap: 4px 10px;
   width: 100%;
-  min-height: 38px;
-  padding: 6px 7px;
+  min-height: 40px;
+  padding: 9px 7px;
   background: transparent;
   color: var(--text);
   border: 0;
@@ -146,7 +146,9 @@
   text-align: left;
   cursor: pointer;
 }
-.dashboard-favorites strong { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; text-align: start; }
+.dashboard-favorites .favorite-summary { display: grid; gap: 3px; min-width: 0; flex: 1 1 8rem; }
+.favorite-summary strong, .favorite-summary small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.favorite-summary small { font-size: .875rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .dashboard-task { padding: 6px 4px 10px; }
 .dashboard-task > button {
   display: flex;

@@ -1348,3 +1348,76 @@ test('actual Skill detail explains scene exclusion without claiming to disable n
   const detail = f.pane().querySelector('.skill-detail')!; assert(detail.textContent!.includes('当前场景未包含此 Skill')); assert(detail.textContent!.includes('不阻断原生客户端使用 Skill'));
   assert(!f.calls.some(call => /scene|invoke|disconnect/.test(call.action)));
 });
+
+test('general settings follow saved state, retain a dirty draft and reject a double save', async () => {
+  const save = deferred<ReturnType<typeof snapshot>>();
+  const f = await fixture({ draft: { view: 'settings' }, read: (action, args: any) => {
+    assert.equal(action, 'set_settings');
+    assert.equal(args.settings.editorPath, 'D:/tools/editor.exe');
+    return save.promise;
+  } });
+  const settings = (revision: number, editorPath: string) => ({ ...snapshot(), stateRevision: revision, settings: { ...snapshot().settings, editorPath } });
+  const panel = f.pane().querySelector('[data-settings-section="general"]')!;
+  const field = panel.querySelector<HTMLInputElement>('input')!;
+  assert.equal(button(panel, '保存设置').disabled, true);
+  assert.equal(field.labels?.[0]?.textContent, '外部编辑器');
+  await f.updateSnapshot(settings(2, 'D:/initial.exe'));
+  assert.equal(field.value, 'D:/initial.exe');
+  await change(field, 'D:/tools/editor.exe');
+  await f.updateSnapshot(settings(3, 'D:/changed-elsewhere.exe'));
+  assert.equal(field.value, 'D:/tools/editor.exe');
+  assert.match(panel.textContent!, /尚未保存/);
+  const trigger = button(panel, '保存设置');
+  await act(async () => { trigger.click(); trigger.click(); });
+  assert.equal(f.calls.filter(call => call.action === 'set_settings').length, 1);
+  assert.equal(field.disabled, true);
+  assert.equal(panel.querySelector('.preference-save')!.getAttribute('aria-busy'), 'true');
+  await act(async () => save.resolve(settings(4, field.value)));
+  assert.equal(field.disabled, false);
+  assert.equal(button(panel, '保存设置').disabled, true);
+  assert.equal(panel.querySelector('.preference-save [role="status"]')!.textContent, '已保存');
+  await f.updateSnapshot(settings(5, 'D:/latest.exe'));
+  assert.equal(field.value, 'D:/latest.exe');
+});
+
+test('settings errors remain next to the save action and do not erase input', async () => {
+  const f = await fixture({ draft: { view: 'settings' }, read: () => { throw new Error('文件暂时被占用'); } });
+  const panel = f.pane().querySelector('[data-settings-section="general"]')!;
+  const field = panel.querySelector<HTMLInputElement>('input')!;
+  await change(field, 'D:/pending.exe'); await click(button(panel, '保存设置'));
+  assert.equal(field.value, 'D:/pending.exe');
+  assert.equal(button(panel, '保存设置').disabled, false);
+  assert.match(panel.querySelector('.preference-save [role="alert"]')!.textContent!, /文件暂时被占用.*重试/);
+  await change(field, '');
+  assert.equal(panel.querySelector('.preference-save [role="alert"]'), null);
+});
+
+test('late initial aliases sort an untouched library without a false status update', async () => {
+  const pending = deferred<ReturnType<typeof metadata>>();
+  const f = await fixture({ load: () => pending.promise });
+  assert(!f.pane().querySelector('.library-reading-status'));
+  const next = metadata();
+  next.skillAnnotations[0].alias = 'zzzz';
+  await act(async () => pending.resolve(next));
+  assert(f.pane().textContent!.includes('zzzz'));
+  assert(!f.pane().querySelector('.library-reading-status'));
+});
+
+test('runtime issues take priority in lists and cards without losing the underlying comparison', async () => {
+  const base = snapshot();
+  const state = { ...base, skills: base.skills.map(skill => skill.id === 'alpha' ? {
+    ...skill, status: 'synced', runtimeIssues: [{ category: 'package_required' as const, severity: 'error' as const,
+      source: 'SKILL.md', target: 'input.csv', reason: '缺少必要文件 input.csv' }],
+  } : skill) };
+  const f = await fixture({ state, read: (action, args: any) => {
+    assert.equal(action, 'set_settings');
+    return { ...state, stateRevision: 2, settings: { ...state.settings, ...args.settings } };
+  } });
+  const badge = row(f.pane(), 'alpha').querySelector<HTMLElement>('[data-status]')!;
+  assert.equal(badge.dataset.status, 'synced');
+  assert.match(badge.textContent!, /文件待核对/);
+  assert.match(badge.title, /缺少必要文件 input.csv/);
+  assert.match(badge.title, /内容一致/);
+  await click(button(f.pane(), '卡片'));
+  assert.match(f.pane().querySelector('.library-card[data-skill-id="alpha"] .library-card-status')!.textContent!, /文件待核对/);
+});

@@ -6,7 +6,7 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type { Components } from 'react-markdown';
 import packageInfo from '../package.json';
-import { comparisonScope, createLibrarySearch, displayStatus, githubFolderUrl, libraryCounts, libraryNavigationCounts, libraryStatusOptions, statusFilterLabel, paginateLibrary, queryLibrary, rangeSelection, selectionForDrag, statusExplanation, type LibrarySearchCache, type LibraryStatusFilter } from './library';
+import { comparisonScope, createLibrarySearch, reviewStatus, changeReason, needsAttention, skillErrorSummary, githubFolderUrl, libraryCounts, libraryNavigationCounts, libraryStatusOptions, statusFilterLabel, paginateLibrary, queryLibrary, rangeSelection, selectionForDrag, statusExplanation, type LibrarySearchCache, type LibraryStatusFilter } from './library';
 import { usePreferenceQueue, type LayoutPreferences } from './usePreferenceQueue';
 import { libraryMode as normalizeLibraryMode, type LibraryMode } from './library';
 import { LibraryCards } from './LibraryCards';
@@ -144,9 +144,9 @@ const CHANGES: Record<string, string> = { add: '新增', added: '新增', modifi
 const CLIENTS = [{ id: 'codex', name: 'Codex', folder: '.agents/skills' }, { id: 'claude', name: 'Claude Code', folder: '.claude/skills' }, { id: 'cursor', name: 'Cursor', folder: '.cursor/skills' }];
 const THEMES: { id: UiTheme; label: string; description: string }[] = [{ id: 'light', label: '明亮', description: '浅灰与白色' }, { id: 'dark', label: '夜间', description: '炭黑与石墨灰' }, { id: 'eye', label: '护眼', description: '低亮度暖灰绿' }];
 function displayNumber(value: unknown, fallback: number, min: number, max: number) { const number = Number(value); return Number.isFinite(number) ? Math.min(max, Math.max(min, Math.round(number))) : fallback; }
+const skipSubscription = () => () => {};
 function skillName(skill: Skill) { return skill.alias || skill.displayName || skill.name || '未命名 Skill'; }
 function errText(error: unknown) { return error instanceof Error ? error.message : String(error); }
-function skillErrorSummary(skill: Skill) { return skill.localPath && skill.error?.startsWith(`Cannot resolve path (${skill.localPath}):`) ? '本地目录不可用' : skill.error?.split('\n')[0]; }
 function dateText(value?: string | null) { if (!value) return '尚未检查'; const date = new Date(value); return Number.isNaN(date.valueOf()) ? value : date.toLocaleString('zh-CN', { hour12: false }); }
 function pathJoin(base: string, child: string) { return `${base.replace(/[\\/]+$/, '')}${base.includes('\\') ? '\\' : '/'}${child}`; }
 function bytes(size?: number) { return size === undefined ? '—' : size < 1024 ? `${size} B` : size < 1048576 ? `${(size / 1024).toFixed(1)} KB` : `${(size / 1048576).toFixed(1)} MB`; }
@@ -188,9 +188,8 @@ const rowIcons = {
   repo: <Github size={13} />, folder: <FolderOpen size={13} />, menu: <ChevronDown size={14} />,
 };
 
-function Badge({ skill }: { skill: Skill }) {
-  const status = displayStatus(skill);
-  return <span className={`badge ${status.tone}`} title={statusExplanation(skill)} data-status={status.key}><span className="status-dot" />{status.label}</span>;
+function Badge({ skill, status = reviewStatus(skill) }: { skill: Skill; status?: ReturnType<typeof reviewStatus> }) {
+  return <span className={`badge ${status.tone}`} title={needsAttention(skill) ? `${changeReason(skill)}\n${statusExplanation(skill)}` : statusExplanation(skill)} data-status={status.key}><span className="status-dot" />{status.label}</span>;
 }
 function ComparisonBasis({ skill }: { skill: Skill }) {
   const scope = comparisonScope(skill);
@@ -359,8 +358,11 @@ const SkillTableRow = memo(function SkillTableRow({ skill, current, checked, bus
   showCategory: boolean; category?: Category; color?: CategoryColor; entries?: SkillClientEntry[];
   actionsOpen: boolean; clientsOpen: boolean; events: React.RefObject<RowEvents>;
 }) {
-  const status = displayStatus(skill);
-  const hasNotice = ['changed', 'review', 'problem'].includes(status.group);
+  const status = reviewStatus(skill);
+  const hasNotice = needsAttention(skill) || status.group === 'review' || status.group === 'problem';
+  const sourceNotice = skill.associationPending || status.group === 'problem' || status.group === 'changed' || status.key === 'unknown_baseline' || status.key === 'remote_check_required';
+  const fileCount = runtimeAttentionCount(skill.runtimeIssues);
+  const relatedInfo = skill.error ? skillErrorSummary(skill) : status.group === 'review' ? status.detail : null;
   return <tr data-skill-id={skill.id} tabIndex={0} className={`skill-table-row ${current ? 'is-current' : ''} ${checked ? 'is-checked' : ''}`} draggable={!busy && checked} onPointerDownCapture={event => events.current.dragPointer(event)} onDragStart={event => events.current.startSkillDrag(event, skill)} onDragEnd={() => events.current.endSkillDrag()} onClick={() => events.current.select(skill.id, true)} onFocus={event => { if (event.target === event.currentTarget) events.current.select(skill.id); }}>
     <td className="select-column"><input type="checkbox" draggable={false} aria-label={`选择 ${skillName(skill)}`} checked={checked} disabled={busy} onClick={event => { event.stopPropagation(); events.current.chooseRow(skill.id, event.currentTarget.checked, event.shiftKey); }} onChange={() => {}} /></td>
     <td className="skill-name-cell skill-drag-zone"><button className="icon-button skill-drag-handle" draggable={!busy} disabled={busy} aria-label={`拖动 ${skillName(skill)} 归类`} title="拖入侧栏分类；勾选后拖动选中行可批量归类" onClick={event => event.stopPropagation()} onDragStart={event => events.current.startSkillDrag(event, skill)} onDragEnd={() => events.current.endSkillDrag()}>{rowIcons.grip}</button>
@@ -369,9 +371,13 @@ const SkillTableRow = memo(function SkillTableRow({ skill, current, checked, bus
     </td>
     <td className="skill-source-cell"><div className="skill-source-links">{skill.repo && <button className="source-path-link" draggable={false} title={remoteDirectoryUrl(skill)} onClick={event => { event.stopPropagation(); void events.current.external(remoteDirectoryUrl(skill)); }}>{rowIcons.repo}<span className="skill-source-path"><bdi>{skill.repo}{skill.remotePath ? `/${skill.remotePath}` : ''}</bdi></span>{skill.private && <LockKeyhole size={10} />}</button>}{skill.localPath && <button className={`source-path-link local-source-link ${skill.repo ? 'is-icon' : ''}`} draggable={false} title={skill.localPath} aria-label="打开本地文件夹" aria-description={skill.localPath} disabled={busy} onClick={event => { event.stopPropagation(); void events.current.openFolder(skill); }}>{rowIcons.folder}{!skill.repo && <span className="skill-source-path"><bdi>{skill.localPath}</bdi></span>}</button>}{!skill.repo && !skill.localPath && <span className="muted">未知来源</span>}</div><RowClients skill={skill} events={events} entries={entries} expanded={clientsOpen} /></td>
     <td className="skill-status-cell">
-      <Badge skill={skill} />
-      {hasNotice && <button type="button" className="table-row-notice list-notice-link" title={statusExplanation(skill)} onClick={event => { event.stopPropagation(); events.current.openDetail(skill, 'source'); }}><span>{skill.error ? skillErrorSummary(skill) : status.detail}</span><ChevronRight size={12} /></button>}
-      {!skill.error && (!!skill.localNotice || !!skill.untrackedFiles?.length || hasRuntimeAttention(skill.runtimeIssues) && !hasNotice) && <button type="button" className="table-row-notice list-notice-link" title={skill.localNotice || statusExplanation(skill)} onClick={event => { event.stopPropagation(); events.current.openDetail(skill, 'files'); }}><CircleHelp size={12} /><span>{skill.untrackedFiles?.length ? `额外文件 ${skill.untrackedFiles.length}` : skill.localNotice || `文件问题 ${runtimeAttentionCount(skill.runtimeIssues)}`}</span></button>}
+      {hasNotice ? <button type="button" className="skill-status-link"
+        aria-label={`${skillName(skill)}，${status.label}，查看${sourceNotice ? '来源' : '文件'}`}
+        onClick={event => { event.stopPropagation(); events.current.openDetail(skill, sourceNotice ? 'source' : 'files'); }}>
+        <Badge skill={skill} status={status} />
+      </button> : <Badge skill={skill} status={status} />}
+      {relatedInfo && <button type="button" className="table-row-notice list-notice-link" title={statusExplanation(skill)} onClick={event => { event.stopPropagation(); events.current.openDetail(skill, 'source'); }}><span>{relatedInfo}</span><ChevronRight size={12} /></button>}
+      {!skill.error && (!!skill.localNotice || !!skill.untrackedFiles?.length || fileCount > 0) && <button type="button" className="table-row-notice list-notice-link" title={skill.localNotice || statusExplanation(skill)} onClick={event => { event.stopPropagation(); events.current.openDetail(skill, 'files'); }}><CircleHelp size={12} /><span>{skill.untrackedFiles?.length ? `额外文件 ${skill.untrackedFiles.length}` : skill.localNotice || `文件问题 ${fileCount}`}</span></button>}
     </td>
     <td className="skill-version-cell" title={skill.version || '来源未提供版本信息'}>{skill.version ? `v${skill.version.replace(/^v/, '')}` : <span aria-label="版本未知">—</span>}</td>
     <td className="skill-row-actions"><div><RowActions skill={skill} events={events} expanded={actionsOpen} /></div></td>
@@ -510,7 +516,7 @@ export default function SessionApp() {
   const [autoMatchFeedback, setAutoMatchFeedback] = useState(seed('autoMatchFeedback', ''));
   const storageDraft = useRef<StorageSettingsDraft | undefined>(seed('storageDraft', undefined));
   const networkDraft = useRef<NetworkSettingsDraft | undefined>(seed('networkDraft', undefined));
-  const [settingsOutline, setSettingsOutline] = useState(seed('settingsOutline', false));
+  const [settingsOutline, setSettingsOutline] = useState(seed<boolean | undefined>('settingsOutline', undefined));
   const [settingsSection, setSettingsSection] = useState<SettingsSectionKey>(() => {
     const key = seed<unknown>('settingsSection', 'general');
     return isSettingsSection(key) ? key : 'general';
@@ -518,13 +524,14 @@ export default function SessionApp() {
   const clientConnectDraft = useRef<ClientConnectDraft | undefined>(seed('clientConnectDraft', undefined));
   const [operation, setOperation] = useState('');
   const { tasks, run: runTask, inspect: inspectTask, cancel: cancelTask, clear: clearTasks } = session.tasks;
-  const resourceCatalogue = useSyncExternalStore(resourceCommandCatalogue.subscribe, resourceCommandCatalogue.getSnapshot);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const observeCatalogue = commandPaletteOpen || isHome && session.visible && (view === 'dashboard' || view === 'resources');
+  const resourceCatalogue = useSyncExternalStore(observeCatalogue ? resourceCommandCatalogue.subscribe : skipSubscription, resourceCommandCatalogue.getSnapshot);
   const sourceBySkill = useMemo(() => Object.fromEntries(state.skills.filter(skill => skill.sourceId).map(skill => [skill.id, skill.sourceId!])), [state.skills]);
   const sourceBySkillRef = useRef(sourceBySkill); sourceBySkillRef.current = sourceBySkill;
   const [commandResourceId, setCommandResourceId] = useState('');
   const [commandResourceRequest, setCommandResourceRequest] = useState(seed('commandResourceRequest', 0));
   const [commandResourceAction, setCommandResourceAction] = useState<{ id: string; revision: number } | null>(null);
-  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandSetting, setCommandSetting] = useState('');
   const resourceAction = useCallback(async <T,>(label: string, action: string, args: Record<string, unknown>): Promise<T> => {
     if (action === 'resource_list') return resourceCommandCatalogue.read(() => runTask<{ resources: Resource[] }>(label, action, args, { view: 'tools', paneId: pane.id })) as Promise<T>;
@@ -551,10 +558,11 @@ export default function SessionApp() {
     // One follow-up resolves that race without polling an unavailable backend.
     if (managementDataCache.getSnapshot().stale) await managementDataCache.read(load);
   }, [runTask, pane.id]);
+  const currentResources = useCallback((revision: number) => resourceCommandCatalogue.current(revision, () =>
+    runTask<{ resources: Resource[] }>('读取工具目录', 'resource_list', {}, { view: 'tools', paneId: pane.id })), [runTask, pane.id]);
   const readPaletteResources = useCallback(() => {
-    const catalogue = resourceCommandCatalogue.getSnapshot();
-    if (!catalogue.loaded || catalogue.stale) void resourceAction('读取工具目录', 'resource_list', {}).catch(() => undefined);
-  }, [resourceAction]);
+    void currentResources(state.stateRevision || 0).catch(() => undefined);
+  }, [currentResources, state.stateRevision]);
   useEffect(() => { if (commandPaletteOpen && session.active) readPaletteResources(); }, [commandPaletteOpen, session.active, state.stateRevision, resourceCatalogue.stale, readPaletteResources]);
   useEffect(() => {
     if (!isHome) return;
@@ -742,7 +750,14 @@ export default function SessionApp() {
   const [previewFile, setPreviewFile] = useState(seed('previewFile', ''));
   const [activeClient, setActiveClient] = useState(seed('activeClient', pane.state.clientId || 'codex'));
   const [clientSkillId, setClientSkillId] = useState(seed('clientSkillId', pane.state.view === 'clients' ? pane.state.clientSkillId || '' : ''));
-  const [editorPath, setEditorPath] = useState('');
+  const [editorDraft, setEditorDraft] = useState(seed<string | null>('editorDraft', null));
+  const editorInputId = useId();
+  const savedEditor = state.settings?.editorPath || '';
+  const editorPath = editorDraft ?? savedEditor;
+  const editorChanged = editorPath.trim() !== savedEditor;
+  const saveLock = useRef(false);
+  const [saving, setSaving] = useState<'general' | 'display' | null>(null);
+  const [saveErrors, setSaveErrors] = useState({ general: '', display: '' });
   const editorInitialized = useRef(false);
   const [uiTheme, setUiTheme] = useState<UiTheme>('light');
   const [uiZoom, setUiZoom] = useState(100);
@@ -785,7 +800,6 @@ export default function SessionApp() {
       }
       for (const message of next.settings?.recoveryMessages || []) { if (!editorInitialized.current) notify('info', `启动恢复：${message}`); }
       if (!editorInitialized.current) {
-        setEditorPath(next.settings?.editorPath || '');
         setUiTheme(THEMES.some(theme => theme.id === next.settings?.uiTheme) ? next.settings.uiTheme! : 'light');
         const zoom = displayNumber(next.settings?.uiZoom ?? 100, 100, 80, 160);
         setUiZoom(zoom); setZoomInput(String(zoom));
@@ -951,9 +965,9 @@ export default function SessionApp() {
   const selected = displaySkills.find(skill => skill.id === selectedId);
   const showClientSkills = (isHome && view === 'clients') || modal?.kind === 'client-connect';
   const scopedClientSkill = showClientSkills && clientSkillId ? displaySkills.find(skill => skill.id === clientSkillId) : undefined;
-  const localSkills = useMemo(() => showClientSkills ? state.skills.filter(skill => skill.localPath) : EMPTY.skills, [showClientSkills, state.skills]);
+  const localSkills = useMemo(() => showClientSkills ? displaySkills.filter(skill => skill.localPath) : EMPTY.skills, [showClientSkills, displaySkills]);
   const homeSkills = isHome ? state.skills : EMPTY.skills;
-  const libraryConnections = isHome && view === 'skills' && libraryMode !== 'details' ? state.connections : EMPTY.connections;
+  const libraryConnections = isHome && (view === 'resources' || view === 'skills' && libraryMode !== 'details') ? state.connections : EMPTY.connections;
   const navigationCounts = useMemo(() => libraryNavigationCounts(homeSkills), [homeSkills]);
   const libraryTotals = useMemo(() => libraryCounts(homeSkills, isHome ? state.sources : EMPTY.sources), [homeSkills, isHome, state.sources]);
   const categories = state.settings.categories || [];
@@ -977,7 +991,13 @@ export default function SessionApp() {
   [isHome, view, matchingDomain, statusFilter]);
   const candidateIds = useMemo(() => candidates.map(skill => skill.id), [candidates]);
   const reading = useMemo(() => reconcileLibraryReading(readingRef.current, libraryById, candidateIds, libraryQueryKey), [libraryById, candidateIds, libraryQueryKey]);
-  useLayoutEffect(() => { if (isHome && ready) readingRef.current = reading; }, [isHome, ready, reading]);
+  useLayoutEffect(() => {
+    // Personal aliases arrive after the first inventory. Preserve an active reader,
+    // but do not treat first-time sorting as a background change.
+    if (isHome && ready && (readingRef.current || management.loaded || management.error || checkedSkills.length || query)) {
+      readingRef.current = reading;
+    }
+  }, [isHome, ready, reading, management.loaded, management.error, checkedSkills.length, query]);
   const matching = useMemo(() => {
     if (!reading.pending) return candidates;
     const rows: Skill[] = [];
@@ -1534,6 +1554,43 @@ export default function SessionApp() {
   const busy = !!modal && (pendingContexts.some(item => item.modal === modal) || resumingIds.length > 0);
   const savedAppearance = normalizeAppearance(state.settings);
   const displayChanged = uiTheme !== (state.settings.uiTheme || 'light') || uiFontSize !== (state.settings.uiFontSize || 16) || appearance.uiAccent !== savedAppearance.uiAccent || appearance.uiDensity !== savedAppearance.uiDensity || appearance.uiMotion !== savedAppearance.uiMotion;
+  async function savePreferences(section: 'general' | 'display') {
+    const general = section === 'general';
+    if (saveLock.current || basicMode || busy || !ready || !(general ? editorChanged : displayChanged)) return;
+    saveLock.current = true;
+    setSaving(section);
+    setSaveErrors(previous => ({ ...previous, [section]: '' }));
+    const settings = general ? { editorPath: editorPath.trim() } : { uiTheme, uiFontSize, ...appearance };
+    try {
+      const saved = await perform<Snapshot>(general ? '正在保存设置' : '正在保存显示设置', 'set_settings', { settings },
+        general ? '设置已保存。' : '显示设置已保存，下次启动会继续使用。',
+        message => setSaveErrors(previous => ({ ...previous, [section]: message.replace(/^正在保存(?:显示)?设置：/, '') })));
+      if (general && saved?.settings?.editorPath === settings.editorPath) {
+        setEditorDraft(current => current?.trim() === settings.editorPath ? null : current);
+      }
+    } finally {
+      saveLock.current = false;
+      setSaving(null);
+    }
+  }
+  function settingsSave(section: 'general' | 'display', changed: boolean) {
+    const display = section === 'display';
+    const pending = saving === section;
+    const failure = changed && saveErrors[section];
+    return <div className="form-actions preference-save" aria-busy={pending}>
+      <Button variant="primary" disabled={basicMode || busy || !ready || !changed || !!saving}
+        onClick={() => void savePreferences(section)}>
+        <Check size={15} aria-hidden="true" />{pending ? '保存中…' : display ? '保存显示设置' : '保存设置'}
+      </Button>
+      <span className={failure ? 'error-text' : 'display-save-hint'} role={failure ? 'alert' : 'status'}>
+        {failure ? `保存失败，修改仍保留。${failure}。请核对后重试。` : basicMode
+          ? display ? '基本模式下仅本次预览' : '基本模式下只读'
+          : !ready ? '正在读取设置…' : pending ? '正在保存修改…' : changed
+            ? display ? '外观与字号正在预览，尚未保存' : '外部编辑器已修改，尚未保存'
+            : display ? '外观与字号已保存，缩放自动保存' : savedEditor ? '已保存' : '使用系统默认编辑器'}
+      </span>
+    </div>;
+  }
   function changeZoom(value: number) { const zoom = displayNumber(value, 100, 80, 160); currentLayout.current.zoom = zoom; setUiZoom(zoom); setZoomInput(String(zoom)); queueLayout({ uiZoom: zoom }); }
   function resetDisplay() { setUiTheme('light'); changeZoom(100); setUiFontSize(16); setAppearance(DEFAULT_APPEARANCE); }
   const title = { dashboard: '总览', resources: '全部资源', skills: '技能库', tools: '工具', changes: '变化', clients: '客户端', settings: '设置' }[view];
@@ -1624,6 +1681,7 @@ export default function SessionApp() {
   const homeRestorePending = useRef(isHome && scrollTop.current > 0);
   const scrollSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   function saveScroll(top: number) {
+    if (top > 0 && currentView.current === 'skills' && ready) readingRef.current ??= reading;
     scrollTop.current = top; viewScrollPositions.current[currentView.current] = top; clearTimeout(scrollSaveTimer.current);
     scrollSaveTimer.current = setTimeout(() => sessionRef.current.updateNavigation(pane.id, { scrollTop: top }), 500);
   }
@@ -1679,7 +1737,7 @@ export default function SessionApp() {
     const restore = () => restoreSectionFolds(root, initialFolds.current, foldsRestored.current);
     restore(); const observer = new MutationObserver(restore); observer.observe(root, { childList: true, subtree: true }); return () => observer.disconnect();
   }, []);
-  captureRef.current = () => ({ view, toolsVisited, commandResourceRequest, toolPanelDraft: toolPanelDraft.current, resourceLibraryDraft: resourceLibraryDraftRef.current, sceneDraft: sceneDraft.current, viewScrollPositions: { ...viewScrollPositions.current }, filter, query, libraryPage, libraryMode, librarySort, libraryPageSize, readingRefresh, libraryReading: readingRef.current, statusFilter, categoryFilter, categoryName, categoryDraftColor, checkedSkills, detailOpen, selectedId, tab, version, documentPath: documentPath ?? null, documentCommit, documentLocal, documentCacheKey: docKey, documentValue: doc, files, runtimeFiles, fileContent, inventoryFailed, uploadSource, uploadBranch, uploadPath, trimOptional, transferResult, localImportDraft: localImportDraft.current, skillRelocationDraft: skillRelocationDraft.current, scanPath, scanResult, scanSelected, githubUrl, associateSource, associateSkill, targetPath, destinationChoice, selectedFiles, runtimeConsent, commitMessage, previewFile, activeClient, clientSkillId, modal, exportLeaseSkillId: exportLeaseSkillId.current, inFlightExportSelection: inFlightExportSelection.current, originPaneId: session.initialDraft.originPaneId || pane.id, expandedSections: captureFolds(), historyDraft: historyDraft.current, externalManagementDraft: externalManagementDraft.current, clientConnectDraft: clientConnectDraft.current, storageDraft: storageDraft.current, networkDraft: networkDraft.current, settingsOutline, settingsSection, autoMatchFeedback, deferredModal: deferredModal.current, pendingTaskIntents: Object.fromEntries(pendingTaskIntents.current), pendingTaskIds: [...startedTasks.current], scrollTop: scrollTop.current, outlineExpanded });
+  captureRef.current = () => ({ view, editorDraft: editorChanged ? editorDraft : null, toolsVisited, commandResourceRequest, toolPanelDraft: toolPanelDraft.current, resourceLibraryDraft: resourceLibraryDraftRef.current, sceneDraft: sceneDraft.current, viewScrollPositions: { ...viewScrollPositions.current }, filter, query, libraryPage, libraryMode, librarySort, libraryPageSize, readingRefresh, libraryReading: readingRef.current, statusFilter, categoryFilter, categoryName, categoryDraftColor, checkedSkills, detailOpen, selectedId, tab, version, documentPath: documentPath ?? null, documentCommit, documentLocal, documentCacheKey: docKey, documentValue: doc, files, runtimeFiles, fileContent, inventoryFailed, uploadSource, uploadBranch, uploadPath, trimOptional, transferResult, localImportDraft: localImportDraft.current, skillRelocationDraft: skillRelocationDraft.current, scanPath, scanResult, scanSelected, githubUrl, associateSource, associateSkill, targetPath, destinationChoice, selectedFiles, runtimeConsent, commitMessage, previewFile, activeClient, clientSkillId, modal, exportLeaseSkillId: exportLeaseSkillId.current, inFlightExportSelection: inFlightExportSelection.current, originPaneId: session.initialDraft.originPaneId || pane.id, expandedSections: captureFolds(), historyDraft: historyDraft.current, externalManagementDraft: externalManagementDraft.current, clientConnectDraft: clientConnectDraft.current, storageDraft: storageDraft.current, networkDraft: networkDraft.current, settingsOutline, settingsSection, autoMatchFeedback, deferredModal: deferredModal.current, pendingTaskIntents: Object.fromEntries(pendingTaskIntents.current), pendingTaskIds: [...startedTasks.current], scrollTop: scrollTop.current, outlineExpanded });
   const hasDetailNavigation = detailVisible && !!selected;
   const navigation = useMemo<PaneNavigationPatch>(() => ({
     ...(isHome ? { view, ...(view === 'clients' ? { clientId: activeClient, clientSkillId: clientSkillId || null } : {}) } : pane.kind !== 'history' ? { outlineExpanded } : {}),
@@ -1774,7 +1832,7 @@ export default function SessionApp() {
     const skillDetailTabs = <div className="detail-tabs" role="tablist" aria-label="Skill 详情">{([{ id: 'docs', label: '说明', icon: <BookOpen size={15} /> }, { id: 'files', label: '文件', icon: <File size={15} /> }, { id: 'source', label: '来源与连接', icon: <GitBranch size={15} /> }] as const).map(item => <button role="tab" data-detail-section={item.id} aria-selected={tab === item.id} className={tab === item.id ? 'active' : ''} key={item.id} onClick={() => setTab(item.id)}>{item.icon}{item.label}</button>)}</div>;
     const skillManagementVisible = session.visible && detailVisible && (!standaloneSkillDetail || tab === 'source');
     const skillMetadata = selected && <Suspense fallback={null}><SkillMetadata key={selected.id} skillId={selected.id} originalName={selected.displayName || selected.name} data={management.data} action={managementAction} onChanged={managementDataCache.accept} readOnly={basicMode} /></Suspense>;
-    const skillManagement = selected && <Suspense fallback={null}><ResourceRelations key={`relations-${selected.id}`} endpoint={{ kind: 'skill', id: selected.id }} action={relationAction} revision={state.stateRevision || 0} readOnly={basicMode} visible={skillManagementVisible} /><ResourceSpace key={`space-${selected.id}`} endpoint={{ kind: 'skill', id: selected.id }} action={relationAction} revision={state.stateRevision || 0} visible={skillManagementVisible} /></Suspense>;
+    const skillManagement = selected && <Suspense fallback={null}><ResourceRelations onNavigate={openRelation} annotations={management.data?.skillAnnotations} key={`relations-${selected.id}`} endpoint={{ kind: 'skill', id: selected.id }} action={relationAction} revision={state.stateRevision || 0} readOnly={basicMode} visible={skillManagementVisible} /><ResourceSpace key={`space-${selected.id}`} endpoint={{ kind: 'skill', id: selected.id }} action={relationAction} revision={state.stateRevision || 0} visible={skillManagementVisible} /></Suspense>;
     const readingSkillDetail = standaloneSkillDetail && tab === 'docs';
     const detailActions = selected && <div className="detail-actions">
       {!selected.localPath ? <Button variant="primary" onClick={() => void selectOperation(selected, 'install')} disabled={busy || selected.readOnly}><Download size={15} />下载 Skill</Button>
@@ -1950,8 +2008,10 @@ export default function SessionApp() {
     {modal?.kind === 'relocate-local' && <ModalFrame title="重新定位本地目录" subtitle={skillName(modal.skill)} onClose={closeModal} busy={false}><SkillRelocation key={modal.skill.id} skillId={modal.skill.id} oldPath={modal.skill.localPath || ''} initialDraft={skillRelocationDraft.current} onDraft={draft => { skillRelocationDraft.current = draft; }} readOnly={basicMode || !!modal.skill.readOnly || !session.owned || session.closing || session.isTransferring()} chooseDirectory={async () => { const path = await open({ directory: true, multiple: false, title: '选择这份 Skill 现在所在的目录' }); return typeof path === 'string' ? path : null; }} action={async <T,>(label: string, command: string, args: Record<string, unknown>): Promise<T> => { const result = await relationAction<T>(label, command, args); snapshot(result); return result; }} onApplied={() => { setModal(null); notify('success', '本地目录已重新定位，原有管理信息已保留。', modal.skill.id); }} onClose={closeModal} /></ModalFrame>}
     {modal?.kind === 'forget' && <ModalFrame title="移除管理记录" subtitle={skillName(modal.skill)} onClose={closeModal} busy={busy} error={modalError} footer={<><Button disabled={busy} onClick={closeModal}>取消</Button><Button disabled={busy || basicMode || !session.owned || session.closing} onClick={async () => { const result = await perform<Snapshot>('正在移除管理记录', 'forget', { skillId: modal.skill.id }, '管理记录已移除，原文件与客户端实际连接已保留。'); if (result) { setModal(null); setDetailOpen(false); } }}>确认移除记录</Button></>}><p>只从管理器移除此项，并停止管理相关连接记录。原文件、客户端实际连接和 GitHub 内容均保留，不会自动重新导入。</p><div className="path-note">{modal.skill.localPath || `${modal.skill.repo}/${modal.skill.remotePath || ''}`}</div></ModalFrame>}
   </>;
-  function chooseCommand(command: Command) {
-    const target = command.target;
+  function openRelation(endpoint: { kind: 'skill' | 'tool'; id: string }) {
+    openTarget(endpoint.kind === 'skill' ? { kind: 'skill', id: endpoint.id, section: 'docs' } : { kind: 'tool', id: endpoint.id });
+  }
+  function openTarget(target: Command['target']) {
     if (target.kind === 'resource-action') {
       const resource = resourceCommandCatalogue.getSnapshot().resources.find(item => item.id === target.id);
       if (basicModeRef.current || !resource?.enabled || resource.sceneEligible === false || resource.effectiveEnabled === false || resource.revision !== target.expectedRevision || !resource.actions.some(item => item.id === target.actionId)) { notify('info', '此动作的状态已变化，请重新搜索并核对。'); return; }
@@ -1963,11 +2023,14 @@ export default function SessionApp() {
     } else if (target.kind === 'history') sessionRef.current.openHistory();
     else if (target.kind === 'view') sessionRef.current.goHome(target.view);
     else {
-      sessionRef.current.goHome(target.kind === 'tool' || target.kind === 'resource-action' ? 'tools' : 'settings');
+      // A link between two tools can focus the next row without refocusing this pane.
+      if (!(target.kind === 'tool' && isHome && view === 'tools' && sessionRef.current.active)) {
+        sessionRef.current.goHome(target.kind === 'tool' || target.kind === 'resource-action' ? 'tools' : 'settings');
+      }
       window.dispatchEvent(new CustomEvent('arm-command-focus', { detail: target }));
     }
   }
-  const commandPalette = <CommandPalette commands={getPaletteCommands} active={session.active && !session.closing} loading={resourceCatalogue.loading} notice={resourceCatalogue.error ? '工具目录读取失败；仍可搜索已读取内容、Skills和设置。' : ''} onOpen={readPaletteResources} onOpenChange={setCommandPaletteOpen} onChoose={chooseCommand} />;
+  const commandPalette = <CommandPalette commands={getPaletteCommands} active={session.active && !session.closing} loading={resourceCatalogue.loading} notice={resourceCatalogue.error ? '工具目录读取失败；仍可搜索已读取内容、Skills和设置。' : ''} onOpen={readPaletteResources} onOpenChange={setCommandPaletteOpen} onChoose={command => openTarget(command.target)} />;
   if (!isHome) return <div className="session-document" ref={paneRoot} data-session-pane={pane.id} data-read-generation={state.readGeneration ?? 'unknown'}>
     <PaneFrame paneId={pane.id} outline={pane.kind !== 'history'} outlineExpanded={outlineExpanded} onOutlineExpandedChange={setOutlineExpanded} initialScrollTop={Number(session.initialDraft.scrollTop ?? pane.state.scrollTop ?? 0)} onScrollPosition={saveScroll} toolbar={<><strong title={pane.title || 'Skill'}>{pane.title || 'Skill'}</strong><div className="command-palette-toolbar-actions">{commandPalette}<button className="button ghost" onClick={() => sessionRef.current.goHome()}>返回工作台</button></div></>}>
       {management.error && <div className="management-data-error" role="alert">个人管理信息读取失败，已有显示仍保留。<button className="button" disabled={management.loading} onClick={() => void readManagementData().catch(() => undefined)}>重新读取</button></div>}
@@ -2020,9 +2083,10 @@ export default function SessionApp() {
       {notices[0] && <WorkspaceFeedback message={notices[0].message} tone={notices[0].tone} onDismiss={() => setNotices(previous => previous.slice(1))} onOpenHistory={() => sessionRef.current.openHistory()} />}
       {!detailVisible && transferResult && <TransferNotice result={transferResult} onClose={() => setTransferResult(null)} />}
       {view === 'resources' && <ResourceLibrary skills={displaySkills} tools={resourceCatalogue} categories={categories} ready={ready} paneRoot={paneRoot}
+        clients={skillClients} onClient={(client, id) => { const skill = libraryById.get(id); if (skill) openClient(client, skill); }}
         initialDraft={resourceLibraryDraftRef.current} onDraft={saveResourceLibraryDraft} onRetry={readPaletteResources} savedViews={management.data?.savedViews || []}
         onOpen={entry => {
-          if (entry.owner === 'skill') { const skill = displaySkills.find(item => item.id === entry.resourceId); if (skill) openDetail(skill); }
+          if (entry.owner === 'skill') { const skill = libraryById.get(entry.resourceId); if (skill) openDetail(skill); }
           else { setCommandResourceAction(null); setCommandResourceId(entry.resourceId); setCommandResourceRequest(value => value + 1); setView('tools'); }
         }}
         onSavedView={id => {
@@ -2031,7 +2095,7 @@ export default function SessionApp() {
           else if (saved?.view === 'tools') { setToolFilterRequest(previous => ({ sequence: (previous?.sequence || 0) + 1, filters: { ...saved.filters } })); setView('tools'); }
         }} />}
       {view === 'dashboard' && <Dashboard skills={displaySkills} categories={categories} sources={state.sources} tasks={tasks} tools={resourceCatalogue} ready={ready} canAdd={!basicMode && !busy && ready && session.owned && !session.closing}
-        onView={setView} onSkill={(id, section = 'docs') => { const skill = displaySkills.find(item => item.id === id); if (skill) openDetail(skill, section); }}
+        onView={setView} onSkill={(id, section = 'docs') => { const skill = libraryById.get(id); if (skill) openDetail(skill, section); }}
         onCategory={selectCategory} onTask={task => void openTask(task)} onHistory={() => sessionRef.current.openHistory()}
         onSources={() => { setSettingsSection('github'); setCommandSetting('github-sources'); setView('settings'); }} onRetryTools={readPaletteResources} onAdd={() => setModal({ kind: 'local' })} />}
 
@@ -2042,7 +2106,7 @@ export default function SessionApp() {
         {categoryFeedback && <div className={`category-assignment-feedback ${categoryFeedback.error ? 'error' : ''}`} role={categoryFeedback.error ? 'alert' : 'status'}><span>{categoryFeedback.message}</span>{!categoryFeedback.error && categoryUndo && <button className="text-button" disabled={busy} onClick={() => void undoCategory()}><Undo2 size={13} />撤销归类</button>}{categoryFeedback.targetId && <button className="text-button" onClick={() => selectCategory(categoryFeedback.targetId!)}>查看分类</button>}<button className="icon-button" aria-label="关闭归类提示" onClick={() => setCategoryFeedback(null)}><X size={13} /></button></div>}
         {libraryFacetActive && <div className="active-filter-chips" aria-label="当前筛选">{filter !== 'all' && <button className="filter-chip" onClick={() => setFilter('all')}>来源：{filter === 'local' ? '本地' : filter === 'github' ? 'GitHub' : '已关联'}<X size={12} /></button>}{statusFilter !== 'all' && <button className="filter-chip" onClick={() => setStatusFilter('all')}>状态：{statusFilterLabel(statusFilter)}<X size={12} /></button>}</div>}
         <LibraryReadingBoundary root={paneRoot} scope={JSON.stringify([libraryQueryKey, libraryMode, libraryNavigation])} items={libraryResult.items}>
-        <div className={`library-panel library-${libraryMode}`} data-filtered-empty={libraryNoMatches || undefined}>
+        <div className={`library-panel library-${libraryMode}`} onFocusCapture={() => { if (ready) readingRef.current ??= reading; }} data-filtered-empty={libraryNoMatches || undefined}>
           <div className="library-controls">
             {reading.pending && <div className="library-reading-status" role="status"><span>状态已更新，阅读位置已保留。</span><button className="text-button" onClick={() => { setReadingRefresh(value => value + 1); setLibraryPage(1); }}>重新整理列表</button></div>}
             <div className="library-search-row">
@@ -2099,31 +2163,55 @@ export default function SessionApp() {
         {libraryMode === 'list' && detailOpen && selected && <DetailDrawer onClose={closeDetail} suspended={!!modal} feedback={<div className="drawer-feedback" aria-live="polite">{busy && <div className="operation-bar"><LoaderCircle size={15} className="spin" />{operation}</div>}{notices.filter(notice => notice.id >= detailOpenedAt.current && notice.skillId === selected.id).slice(0, 2).map(notice => <div className={`notice ${notice.tone}`} key={notice.id}><span>{notice.message}</span><button className="icon-button" aria-label="关闭详情消息" onClick={() => setNotices(previous => previous.filter(item => item.id !== notice.id))}><X size={14} /></button></div>)}</div>}>{renderDetailPanel()}</DetailDrawer>}
       </>}
 
-      {view === 'changes' && <ChangesPanel skills={state.skills} sourceErrors={remoteErrors} busy={busy} checkSummary={state.checkSummary} onCheckMany={async skillIds => { await perform('正在检查所选变化', 'check_now', { skillIds }); }}
+      {view === 'changes' && <ChangesPanel skills={displaySkills} sourceErrors={remoteErrors} busy={busy} checkSummary={state.checkSummary} onCheckMany={async skillIds => { await perform('正在检查所选变化', 'check_now', { skillIds }); }}
         onOpen={(skill, section) => openDetail(skill, section)} onCompare={previewUpdate}
         onUpload={skill => selectOperation(skill, 'push')} onDocs={skill => openDetail(skill, 'docs')}
         onFiles={skill => openDetail(skill, 'files')}
         onCheck={skill => perform('正在检查 Skill', 'check_now', { skillIds: [skill.id] })}
         onCheckSource={() => refresh()} />}
 
-      {view === 'clients' && <ClientPanel onOpenSkill={id => { const skill = state.skills.find(item => item.id === id); if (skill) openDetail(skill); }} skills={localSkills} connections={state.connections} client={activeClient} skillScopeId={clientSkillId} skillScopeName={scopedClientSkill ? skillName(scopedClientSkill) : clientSkillId} onClearScope={() => setClientSkillId('')} focusScope={session.active && session.visible} onClientChange={client => { if (activeClient !== client) setClientSkillId(''); setActiveClient(client); }}
+      {view === 'clients' && <ClientPanel onOpenSkill={id => { const skill = displaySkills.find(item => item.id === id); if (skill) openDetail(skill); }} skills={localSkills} connections={state.connections} client={activeClient} skillScopeId={clientSkillId} skillScopeName={scopedClientSkill ? skillName(scopedClientSkill) : clientSkillId} onClearScope={() => setClientSkillId('')} focusScope={session.active && session.visible} onClientChange={client => { if (activeClient !== client) setClientSkillId(''); setActiveClient(client); }}
         onCheck={async () => { const value = await perform<Snapshot>('正在检查客户端连接', 'refresh_clients'); const ids = value?.connections.filter(connection => connection.autoRepairable).map(connection => connection.id) || []; if (ids.length) await perform('正在安全修复客户端入口', 'repair_client_connections', { connectionIds: ids }); }}
         onOpenConnect={client => setModal({ kind: 'client-connect', client })}
         onManage={(connections, mode) => { void previewManageConnections(connections, mode); }}
         onConfirmUsage={async connection => { const value = await perform('正在记录已成功使用', 'confirm_client_usage', { connectionId: connection.id, client: connection.client }); if (!value) throw new Error('使用记录未保存，请查看操作记录。'); return value; }} />}
-      {(toolsVisited || view === 'tools') && <div hidden={view !== 'tools'}><Suspense fallback={<p className="document-read-status" role="status">正在准备工具界面…</p>}><ResourcePanel embedded filterRequest={toolFilterRequest} initialDraft={toolPanelDraft.current} onDraft={saveToolPanelDraft} visible={session.visible && view === 'tools'} managementData={management.data} managementAction={managementAction} onManagementChanged={managementDataCache.accept} action={resourceAction} readOnly={basicMode} revision={state.stateRevision || 0} focusResourceId={session.visible && view === 'tools' ? commandResourceId : undefined} focusActionId={commandResourceAction?.id} focusActionRevision={commandResourceAction?.revision} focusRequest={commandResourceRequest} /></Suspense></div>}
+      {(toolsVisited || view === 'tools') && <div hidden={view !== 'tools'}><Suspense fallback={<p className="document-read-status" role="status">正在准备工具界面…</p>}><ResourcePanel onNavigate={openRelation} embedded readCurrent={currentResources} filterRequest={toolFilterRequest} initialDraft={toolPanelDraft.current} onDraft={saveToolPanelDraft} visible={session.visible && view === 'tools'} managementData={management.data} managementAction={managementAction} onManagementChanged={managementDataCache.accept} action={resourceAction} readOnly={basicMode} revision={state.stateRevision || 0} focusResourceId={session.visible && view === 'tools' ? commandResourceId : undefined} focusActionId={commandResourceAction?.id} focusActionRevision={commandResourceAction?.revision} focusRequest={commandResourceRequest} /></Suspense></div>}
       {view === 'settings' && <SettingsLayout paneId={pane.id} activeSection={settingsSection} onActiveSectionChange={setSettingsSection} expanded={settingsOutline} onExpandedChange={setSettingsOutline}>
-        <SettingsSection sectionKey="general"><section className="card"><div className="card-header"><div><h2>常规设置</h2></div><SlidersHorizontal size={20} className="muted" /></div><div className="settings-form"><label>外部编辑器<div className="input-action"><input value={editorPath} placeholder="留空使用系统默认编辑器" onChange={event => setEditorPath(event.target.value)} /><Button onClick={async () => { try { const result = await open({ directory: false, multiple: false, title: '选择外部编辑器程序' }); if (typeof result === 'string') setEditorPath(result); } catch (error) { notify('error', errText(error)); } }}>选择</Button></div></label><div className="settings-readonly"><div><strong>检查方式</strong><p>{state.checkMode === 'manual' ? '仅点击“检查”时核对，可在右上角切换为自动。' : '自动识别本地变化，每分钟检查 GitHub 提交；可在右上角切换。'}</p></div><span className="settings-current-value" aria-label="当前检查方式">{state.checkMode === 'manual' ? '手动' : '自动'}</span></div><div className="form-actions"><Button variant="primary" disabled={busy || !ready} onClick={() => void perform('正在保存设置', 'set_settings', { settings: { editorPath: editorPath.trim() } }, '设置已保存。')}><Check size={15} />保存设置</Button></div></div></section></SettingsSection>
+        <SettingsSection sectionKey="general"><section className="card">
+          <div className="card-header"><div><h2>常规设置</h2></div><SlidersHorizontal size={20} className="muted" /></div>
+          <div className="settings-form">
+            <div className="general-editor">
+              <label htmlFor={editorInputId}>外部编辑器</label>
+              <div className="input-action">
+                <input id={editorInputId} value={editorPath} title={editorPath || undefined} disabled={basicMode || !ready || saving === 'general'}
+                  placeholder="留空使用系统默认编辑器" onChange={event => {
+                    setEditorDraft(event.target.value === savedEditor ? null : event.target.value);
+                    if (saveErrors.general) setSaveErrors(previous => ({ ...previous, general: '' }));
+                  }} />
+                <Button disabled={basicMode || !ready || saving === 'general'} onClick={async () => {
+                  try {
+                    const result = await open({ directory: false, multiple: false, title: '选择外部编辑器程序' });
+                    if (typeof result === 'string') {
+                      setEditorDraft(result === savedEditor ? null : result);
+                      setSaveErrors(previous => ({ ...previous, general: '' }));
+                    }
+                  } catch (error) { notify('error', errText(error)); }
+                }}>选择</Button>
+              </div>
+            </div>
+            <div className="settings-readonly"><div><strong>检查方式</strong><p>{state.checkMode === 'manual' ? '仅点击“检查”时核对，可在右上角切换为自动。' : '自动识别本地变化，每分钟检查 GitHub 提交；可在右上角切换。'}</p></div><span className="settings-current-value" aria-label="当前检查方式">{state.checkMode === 'manual' ? '手动' : '自动'}</span></div>
+            {settingsSave('general', editorChanged)}
+          </div></section></SettingsSection>
         <SettingsSection sectionKey="display"><section className="card display-settings"><div className="card-header"><div><h2>显示设置</h2></div><Monitor size={20} className="muted" /></div><div className="settings-form">
         <fieldset className="theme-fieldset"><legend>界面模式</legend><div className="theme-options">{THEMES.map(theme => <button type="button" key={theme.id} className={`theme-option ${uiTheme === theme.id ? 'selected' : ''}`} aria-label={theme.label} aria-description={theme.description} title={theme.description} aria-pressed={uiTheme === theme.id} onClick={() => setUiTheme(theme.id)}><span className={`theme-swatch theme-swatch-${theme.id}`} aria-hidden="true"><i /><i /><i /></span><span><strong>{theme.label}</strong></span>{uiTheme === theme.id && <CheckCircle2 size={17} />}</button>)}</div></fieldset>
         <AppearanceControls value={appearance} onChange={patch => setAppearance(current => ({ ...current, ...patch }))} />
         <div className="display-controls display-sizing-controls setting-rows"><label className="setting-row setting-row-wide"><span className="setting-copy"><strong>界面缩放</strong><small>80%–160%，{basicMode ? '仅在本次会话生效。' : '自动保存。'}Ctrl＋滚轮或 Ctrl＋加减号调整，Ctrl＋0 恢复 100%。</small></span><div className="zoom-control"><input type="range" min="80" max="160" step="1" value={uiZoom} onChange={event => changeZoom(Number(event.target.value))} aria-label="界面缩放比例" /><div className="number-suffix"><input type="number" min="80" max="160" step="1" value={zoomInput} onChange={event => { setZoomInput(event.target.value); const value = Number(event.target.value); if (event.target.value && value >= 80 && value <= 160) { const zoom = Math.round(value); currentLayout.current.zoom = zoom; setUiZoom(zoom); queueLayout({ uiZoom: zoom }); } }} onBlur={() => changeZoom(zoomInput.trim() ? Number(zoomInput) : 100)} onKeyDown={event => { if (event.key === 'Enter') changeZoom(zoomInput.trim() ? Number(zoomInput) : 100); }} aria-label="自定义界面缩放百分比" /><span>%</span></div></div></label><label className="setting-row"><span className="setting-copy"><strong>基础字号</strong><small>14–22 px。独立调整文字大小，不改变界面缩放比例。</small></span><select value={uiFontSize} onChange={event => setUiFontSize(Number(event.target.value))} aria-label="基础字号">{Array.from({ length: 9 }, (_, index) => index + 14).map(size => <option value={size} key={size}>{size} px{size === 16 ? '（默认）' : ''}</option>)}</select></label></div>
         <div className="display-preview"><div><FileCode2 size={18} /><strong>显示预览</strong><span>{THEMES.find(theme => theme.id === uiTheme)?.label} · {ACCENTS.find(accent => accent.id === appearance.uiAccent)?.label} · {appearance.uiDensity === 'comfortable' ? '舒适' : '紧凑'} · {uiZoom}% · {uiFontSize} px</span></div><p>Skill 说明与文件内容</p><small>说明文字与次要信息</small></div>
-        <div className="form-actions"><Button variant="primary" disabled={basicMode || busy || !ready || !displayChanged} title={basicMode ? '基本模式只预览外观，不保存设置' : undefined} onClick={() => void perform('正在保存显示设置', 'set_settings', { settings: { uiTheme, uiFontSize, ...appearance } }, '显示设置已保存，下次启动会继续使用。')}><Check size={15} />保存显示设置</Button><span className="display-save-hint" role="status">{basicMode ? '基本模式：调整仅在本次会话生效' : displayChanged ? '外观与字号正在预览，尚未保存' : '外观与字号已保存；缩放自动保存'}</span></div>
+        {settingsSave('display', displayChanged)}
         <details className="settings-secondary"><summary>恢复默认设置</summary><div className="form-actions"><Button variant="ghost" onClick={resetDisplay} disabled={busy}>恢复显示默认值</Button><Button variant="ghost" onClick={resetLayout} disabled={!ready}>恢复默认布局</Button></div></details>
       </div></section></SettingsSection>
         <SettingsSection sectionKey="maintenance"><Suspense fallback={<p className="document-read-status" role="status">正在准备维护…</p>}><MaintenanceSettings visible={session.visible && settingsSection === 'maintenance'} state={state.maintenance} disabled={basicMode || !ready || session.closing || !session.owned} onSave={async request => { if (basicModeRef.current) throw new Error('基本模式不能更改维护设置。'); const result = await runTask<Snapshot>('正在保存维护设置', 'set_maintenance', request, { view: 'settings', paneId: pane.id }); snapshot(result); return result; }} /></Suspense></SettingsSection>
-        <SettingsSection sectionKey="scenes"><Suspense fallback={<p className="document-read-status" role="status">正在准备场景…</p>}><SceneControls action={relationAction} revision={state.stateRevision || 0} visible={session.visible && view === 'settings' && settingsSection === 'scenes'} readOnly={basicMode || !ready || session.closing || !session.owned} initialDraft={sceneDraft.current} onDraft={saveSceneDraft} /></Suspense></SettingsSection>
+        <SettingsSection sectionKey="scenes"><Suspense fallback={<p className="document-read-status" role="status">正在准备场景…</p>}><SceneControls annotations={management.data?.skillAnnotations} action={relationAction} revision={state.stateRevision || 0} visible={session.visible && view === 'settings' && settingsSection === 'scenes'} readOnly={basicMode || !ready || session.closing || !session.owned} initialDraft={sceneDraft.current} onDraft={saveSceneDraft} /></Suspense></SettingsSection>
         <SettingsSection sectionKey="storage"><StorageSettings visible={session.visible && settingsSection === 'storage'} request={request} onRequestRestart={session.requestStorageRestart} initialDraft={storageDraft.current} onDraftChange={draft => { storageDraft.current = draft; }} /></SettingsSection>
         <SettingsSection sectionKey="network"><NetworkSettings request={request} notify={notify} onContextChange={refreshReadContext} initialDraft={networkDraft.current} onDraftChange={draft => { networkDraft.current = draft; }} /></SettingsSection>
         <SettingsSection sectionKey="github"><section className="card"><div className="card-header"><div><h2>GitHub</h2></div><LockKeyhole size={20} className="muted" /></div><details className="settings-secondary"><summary>管理仓库凭据</summary><div className="settings-form"><p className="helper-note">凭据按仓库存入 Windows 凭据管理器。</p><label>仓库<input value={tokenRepo} list="known-repositories" placeholder="owner/repository" onChange={event => { setTokenRepo(event.target.value); setTokenLinkStatus(''); }} autoCapitalize="none" spellCheck={false} /><datalist id="known-repositories">{state.sources.map(source => <option key={source.id} value={source.repo} />)}</datalist></label><label>准备使用的权限<select value={tokenAccess} onChange={event => setTokenAccess(event.target.value as 'read' | 'write')}><option value="read">读取、检查和下载</option><option value="write">读取并提交选定修改</option></select><small>在 GitHub 创建仅授权目标仓库的细粒度令牌：Contents 选择 {tokenAccess === 'read' ? 'Read-only' : 'Read and write'}。此选择只提示所需权限，不修改令牌权限。</small></label><label>访问令牌<input type="password" value={token} onChange={event => setToken(event.target.value)} placeholder="输入后保存到系统凭据管理器" autoComplete="new-password" spellCheck={false} /><small>保存后清空输入；令牌不进入配置文件、项目或日志。</small></label><div className="form-actions"><Button variant="primary" disabled={busy || !tokenRepo.trim() || !token.trim()} onClick={async () => { setTokenLinkStatus('正在保存到系统凭据管理器…'); const result = await perform('正在保存仓库凭据', 'set_token', { repo: tokenRepo.trim(), token: token.trim() }, '凭据已保存到系统凭据管理器。'); setToken(''); if (result) { setTokenRepo(tokenRepo.trim()); setTokenLinkStatus('凭据已保存，可检查目标仓库以确认权限。'); } else setTokenLinkStatus('凭据保存未完成，请查看左侧操作记录中的异常。'); }}><LockKeyhole size={15} />保存凭据</Button><Button variant="ghost" onClick={() => void createTokenLink()}><ExternalLink size={14} />创建令牌</Button><Button variant="ghost" onClick={async () => { try { await navigator.clipboard.writeText(tokenCreationUrl(tokenRepo, tokenAccess)); setTokenLinkStatus('创建链接已复制，请在浏览器地址栏粘贴打开。'); } catch (error) { setTokenLinkStatus(`复制失败：${errText(error)}`); } }}><Copy size={14} />复制创建链接</Button></div><p className="muted small-text">这里使用访问令牌，不是 SSH 公钥。创建页选择 Only select repositories，仅勾选上方仓库。生成后将令牌粘贴到这里，再保存凭据；不要发送到聊天中。</p>{tokenLinkStatus && <p className="helper-note" role="status">{tokenLinkStatus}</p>}</div><section className="settings-danger-zone" aria-label="移除仓库凭据"><div><strong>移除本机凭据</strong><p>仅移除上方仓库的本机访问凭据，仓库与 Skill 文件继续保留。</p></div><Button disabled={busy || !tokenRepo.trim()} onClick={async () => { setTokenLinkStatus('正在移除系统凭据…'); const result = await perform('正在移除仓库凭据', 'delete_token', { repo: tokenRepo.trim() }, '该仓库的系统凭据已移除。'); setToken(''); setTokenLinkStatus(result ? '该仓库的系统凭据已移除。' : '凭据移除未完成，请查看左侧操作记录中的异常。'); }}>移除凭据</Button></section></details></section><section className="card sources-card"><div className="card-header"><h2 data-outline-key="settings:github-sources" data-outline-label="仓库来源" data-outline-level="2">GitHub 来源</h2><div className="form-actions"><Button disabled={busy || !ready} onClick={() => void refresh()}><RefreshCw size={15} />检查来源</Button><Button variant="ghost" disabled={busy} onClick={() => setModal({ kind: 'github' })}><Plus size={15} />添加来源</Button></div></div>{!state.sources.length ? <p className="muted settings-empty">尚未添加来源，本地 Skill 可独立管理。</p> : state.sources.map(source => <div className="source-item" key={source.id}><Github size={19} /><div><strong>{source.repo}</strong><span>{source.branch || '默认分支'} · {dateText(source.lastChecked)}</span><span>监视目录：{source.roots?.length ? source.roots.map(root => root === '' ? '整个仓库' : root).join('、') : '尚未确定'}</span>{source.rootsInferred && <span>监视范围由已有记录推断；如需调整，可重新添加对应的 GitHub URL。</span>}{source.error && <p className="error-text">{source.error}</p>}</div>{source.private && <span className="mini-tag"><LockKeyhole size={11} />私有</span>}<button className="icon-button" aria-label="打开仓库" onClick={() => void external(`https://github.com/${source.repo}`)}><ExternalLink size={15} /></button></div>)}</section></SettingsSection>

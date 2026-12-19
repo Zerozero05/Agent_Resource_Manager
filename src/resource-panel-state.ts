@@ -3,6 +3,7 @@ import type { Resource, ResourceKind } from './resources';
 export type ResourceEditorFields = { name: string; kind: ResourceKind; rootPath: string; repository: string; version: string; alias: string; notes: string };
 export type ResourcePanelDraft = {
   query: string; kind: '' | ResourceKind; selectedId: string | null; resourceOrder: string[];
+  page?: number; pageSize?: 20 | 50 | 100;
   editor: { resourceId: string | null; expectedRevision: number | null; fields: ResourceEditorFields } | null;
   lastFocusRequest: { resourceId: string; request: number } | null;
 };

@@ -107,3 +107,15 @@ test('input focus outside rows is left alone on metadata updates', async () => {
   const f = fixture(); await f.render([{ id: 'a' }, { id: 'b' }]);
   const search = f.scopeRoot.querySelector<HTMLInputElement>('input')!; search.focus(); await f.render([{ id: 'b' }]); assert.equal(document.activeElement, search);
 });
+
+test('a late status banner never scrolls an untouched header off the top', async () => {
+  const f = fixture();
+  await f.render([{ id: 'a' }, { id: 'b' }]);
+  f.scroller.scrollTop = 0;
+  await f.render([{ id: 'new' }, { id: 'a' }, { id: 'b' }]);
+  assert.equal(f.scroller.scrollTop, 0);
+  f.rowButton('new').focus();
+  await f.render([{ id: 'a' }, { id: 'b' }]);
+  assert.equal(f.scroller.scrollTop, 0);
+  assert.equal(document.activeElement, f.row('a'));
+});

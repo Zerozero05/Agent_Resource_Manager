@@ -35,3 +35,6 @@
 .skill-client-link:focus-visible,.client-skill-scope>button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .client-skill-scope{display:flex;align-items:baseline;flex-wrap:wrap;gap:.25rem .8rem;padding:.4rem .85rem;color:var(--text);border-bottom:1px solid var(--line)}
 .client-skill-scope>strong{min-width:0;overflow-wrap:anywhere}
+.client-connect-page>.unified-pagination{padding:8px 0;gap:8px 14px}
+.client-choices strong small{color:var(--text-secondary);font-weight:400}
+.client-selection-tools [role=status]{font-variant-numeric:tabular-nums}

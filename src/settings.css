@@ -36,7 +36,7 @@
 .settings-content .card-header>svg,.settings-content .panel-heading>svg{display:none}
 .settings-content .card-header p,.settings-content .panel-heading p{margin:7px 0 0;max-width:46rem;font-size:.86rem;line-height:1.7;color:var(--text-secondary)}
 .settings-section>.card>.settings-form,.settings-section>.card>.storage-content,.settings-section>.panel>.panel-body,.desktop-workspace .settings-content .network-panel>.panel-body{display:grid;gap:20px;min-width:0;padding:0}
-.settings-content .settings-form>label,.settings-content .field-label,.settings-content .storage-root-label{display:grid;gap:7px;line-height:1.65;min-width:0;color:var(--text);font-size:.9rem;font-weight:550}
+.settings-content .settings-form>label,.settings-content .general-editor,.settings-content .field-label,.settings-content .storage-root-label{display:grid;gap:7px;line-height:1.65;min-width:0;color:var(--text);font-size:.9rem;font-weight:550}
 .settings-content small{line-height:1.7;color:var(--text-secondary);font-weight:400}
 .settings-content input:not([type=checkbox]):not([type=range]),.settings-content select{min-width:0;min-height:38px;font-size:.9rem;padding:8px 11px;border-radius:var(--settings-control-radius)}
 .settings-content .input-action,.settings-content .storage-input-row{display:flex;gap:8px;align-items:start;min-width:0}
@@ -44,7 +44,12 @@
 .settings-content .input-action>.button,.settings-content .storage-input-row>.button{min-height:38px;flex:0 0 auto}
 .settings-content .form-actions,.settings-content .network-actions{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin:0;padding-top:16px;border-top:1px solid var(--line)}
 .settings-content .form-actions .button,.settings-content .network-actions .button{min-height:36px;font-size:.86rem}
-.settings-content .form-actions>.display-save-hint{flex-basis:100%;font-size:.82rem;line-height:1.65}
+.settings-content .preference-save>:is(.display-save-hint,.error-text){flex:1 1 16rem;min-width:0;overflow-wrap:anywhere;font-size:.875rem;line-height:1.6}
+.settings-content .preference-save>.display-save-hint{color:var(--text-secondary)}
+.general-editor .input-action{max-width:100%;min-width:0}
+.general-editor .input-action input{font-weight:400}
+.settings-content .preference-save>.button{min-width:7rem}
+.settings-content .preference-save>.button:disabled:not(:hover){background:var(--surface);color:var(--text-secondary);border-color:var(--line);opacity:1}
 .settings-content .settings-readonly{display:flex;align-items:start;justify-content:space-between;gap:12px 24px;padding:16px 0 0;border-top:1px solid var(--line);border-radius:0;background:transparent;line-height:1.7}
 .settings-readonly>div{min-width:0;display:grid;gap:5px}.settings-readonly strong{font-size:.9rem;font-weight:550}.settings-readonly p{margin:0;font-size:.86rem;color:var(--text-secondary)}.settings-current-value{flex:none;font-size:.9rem;font-weight:550;color:var(--text)}
 .settings-content .setting-rows{display:grid;gap:0;grid-template-columns:minmax(0,1fr)}
@@ -138,7 +143,7 @@
 .settings-shell[data-narrow=true] .settings-navigation-items{grid-template-columns:repeat(auto-fit,minmax(min(8.5rem,100%),1fr));gap:12px}
 .settings-shell[data-narrow=true] .settings-content{padding-top:0}
 @container settings-content (min-width:36rem){
-  .settings-content [data-settings-section=general] .settings-form>label{grid-template-columns:minmax(8rem,1fr) minmax(0,2fr);align-items:center;column-gap:24px}
+  .settings-content [data-settings-section=general] .general-editor{grid-template-columns:minmax(8rem,1fr) minmax(0,2fr);align-items:center;column-gap:24px}
 }
 @container settings-content (max-width:28rem){
   .settings-content .theme-options{grid-template-columns:minmax(0,1fr);gap:6px}

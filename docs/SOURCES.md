@@ -1,5 +1,14 @@
 # Sources and dependencies
 
+## 资源目录、交互与渲染 — 2026-12-20
+
+- [Microsoft Learn · List/details](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/list-details)　保留当前列表上下文，让工具详情和定位入口跟随选择。
+- [WAI-ARIA APG · Disclosure](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/)　可展开入口标明当前状态，提供键盘可操作的触发控件。来源与路径复用原生 details 和 summary。
+- [React · memo](https://react.dev/reference/react/memo)　减少无变化的任务通知触发的渲染，按数据变化计算工具索引和任务计数。
+- [web.dev · DOM size and interactivity](https://web.dev/articles/dom-size-and-interactivity)　限制一次挂载的行和候选项数量，结合输入响应时间与节点计数做前后对照。
+
+以上为在线阅读的设计与实现参考。本轮沿用项目现有运行依赖。
+
 ## CC Switch 的列表管理方式 — 2026-11-30
 
 - 参照本机 CC Switch v4.0.40 对应提交 `f19a9d4`。其技能矩阵逐项展示客户端绑定。这里用已有连接记录为每个 Skill 提供一个紧凑入口，多客户端可展开选择。选择后按 Skill 和客户端定位，沿用原有连接预览及手动使用确认。[UnifiedSkillsPanel.tsx](https://github.com/farion1231/cc-switch/blob/f19a9d4f4f08bda03106a7be87c77cbcdf55b019/src/components/skills/UnifiedSkillsPanel.tsx) · [AppMatrix.tsx](https://github.com/farion1231/cc-switch/blob/f19a9d4f4f08bda03106a7be87c77cbcdf55b019/src/components/mcp/AppMatrix.tsx)

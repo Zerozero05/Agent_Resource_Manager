@@ -11,15 +11,16 @@ const sectionIcons = { general: SlidersHorizontal, display: Palette, maintenance
 
 /** One functional group at a time, using the existing Home scroller. */
 export function SettingsLayout({ paneId, expanded, onExpandedChange, activeSection, onActiveSectionChange, children }: {
-  paneId: string; expanded: boolean;
+  paneId: string; expanded?: boolean;
   onExpandedChange: (expanded: boolean) => void; activeSection: SettingsSectionKey;
   onActiveSectionChange: (section: SettingsSectionKey) => void; children: ReactNode;
 }) {
   const current = SETTINGS_SECTIONS[activeSection];
   const [narrow, setNarrow] = useState(false);
-  const [overlayOpen, setOverlayOpen] = useState(expanded);
+  const [overlayOpen, setOverlayOpen] = useState(expanded ?? false);
+  const [fitsColumn, setFitsColumn] = useState(false);
   // A visible desktop column must not turn into a popup over the active field.
-  const visible = narrow ? overlayOpen : expanded;
+  const visible = narrow ? overlayOpen : (expanded ?? fitsColumn);
   const shell = useRef<HTMLElement>(null), navigation = useRef<HTMLElement>(null), controls = useRef<HTMLElement>(null), toggle = useRef<HTMLButtonElement>(null);
   const directory = useRef<HTMLDivElement>(null);
   const navigationId = useId(), scrollPositions = useRef(new Map<SettingsSectionKey, number>()), previousSection = useRef(activeSection);
@@ -36,7 +37,11 @@ export function SettingsLayout({ paneId, expanded, onExpandedChange, activeSecti
       root.style.setProperty('--settings-viewport-height', `${scroll.clientHeight}px`);
       root.dataset.navigationFits = String(nav.offsetHeight + header.offsetHeight + 16 <= scroll.clientHeight - padding * 2);
       if (root.clientWidth > 0) {
-        const compact = root.clientWidth < 720;
+        const unit = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+        const compact = root.clientWidth < Math.max(720, 40 * unit);
+        // An explicit user choice wins. Opening a wide window may reveal a
+        // column, but auto sizing must never open a floating menu over a field.
+        setFitsColumn(root.clientWidth >= 54 * unit || nav.contains(document.activeElement));
         if (compact && wasWide) {
           if (nav.contains(document.activeElement)) toggle.current?.focus({ preventScroll: true });
           setOverlayOpen(false);
@@ -95,7 +100,7 @@ export function SettingsLayout({ paneId, expanded, onExpandedChange, activeSecti
         if (narrow && overlayOpen && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOverlayOpen(false);
       }}>
         <header ref={controls} className="settings-navigation-heading" data-pane-sticky={narrow ? undefined : ''}>
-          <button ref={toggle} type="button" className="settings-navigation-toggle" aria-label={`设置分类：${current.title}`} title={visible ? '收起设置分类' : '展开设置分类'} aria-expanded={visible} aria-controls={navigationId} onClick={() => narrow ? setOverlayOpen(!overlayOpen) : onExpandedChange(!expanded)}>
+          <button ref={toggle} type="button" className="settings-navigation-toggle" aria-label={`设置分类：${current.title}`} title={visible ? '收起设置分类' : '展开设置分类'} aria-expanded={visible} aria-controls={navigationId} onClick={() => narrow ? setOverlayOpen(!overlayOpen) : onExpandedChange(!visible)}>
             <span><ListTree size={16} aria-hidden="true" />{visible && !narrow ? '设置分类' : current.title}</span>
             <ChevronDown size={15} aria-hidden="true" />
           </button>

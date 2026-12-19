@@ -339,7 +339,7 @@ fn inventory_registered(
     Ok(result)
 }
 fn relations(m: &Manager, id: &str) -> Result<Value, String> {
-    let value = m.relation_store(crate::resource_relations::StoreRequest::List {
+    let value = m.relation_store(crate::resource_relations::StoreRequest::Inspect {
         endpoint: crate::resource_relations::Endpoint {
             kind: "tool".into(),
             id: id.into(),

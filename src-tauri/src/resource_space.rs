@@ -268,7 +268,7 @@ pub(crate) fn handle(m: &Manager, request: &Value) -> Result<Option<Value>, Stri
     if !root.is_dir() {
         return Err("实际运行目录已不存在或无法读取".into());
     }
-    let relation = m.relation_store(crate::resource_relations::StoreRequest::List {
+    let relation = m.relation_store(crate::resource_relations::StoreRequest::Inspect {
         endpoint: endpoint.clone(),
     })?;
     let mut seen = BTreeSet::new();

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCommands, commandShortcut, queryCommands, ResourceCommandCatalogue } from '../src/commands.ts';
+import { buildCommands, createCommandSearch, commandShortcut, queryCommands, ResourceCommandCatalogue } from '../src/commands.ts';
 import type { Resource } from '../src/resources.ts';
 
 const tool = (id: string, revision = 1): Resource => ({ id, name: 'Agent Reach', alias: '阅读助手', notes: '只读平台内容', kind: 'cli', rootPath: `D:/synthetic/${id}`, enabled: true, ownership: 'external', revision, managementScope: 'register', actions: [], capabilities: [{ name: 'YouTube', label: '字幕读取' }], createdAt: '', updatedAt: '' });
@@ -139,4 +139,36 @@ test('a newer revision in the list wins over an older concurrent write response'
   assert.equal(result.resources[0].alias, '修订3');
   cache.accept({ ...tool('reach', 1), alias: '迟到的修订1' });
   assert.equal(cache.getSnapshot().resources[0].alias, '修订3');
+});
+
+test('ranked search retains exact counts, path matches and late exact names even with a short result limit', () => {
+  const skills = Array.from({ length: 80 }, (_, index) => ({ id: String(index), name: 'paper-' + index }));
+  const commands = buildCommands([...skills, { id: 'exact', name: 'paper', localPath: 'D:/Skills/read-paper' }],
+    [{ ...tool('blocked'), effectiveEnabled: false, actions: [registeredAction] }]);
+  const query = createCommandSearch(commands);
+  assert.equal(query('paper', 3).total, 162);
+  assert.deepEqual(query('PAPER', 3).items.map(item => item.id), ['skill:exact:docs', 'skill:0:docs', 'skill:0:files']);
+  assert.equal(query('D:\\skills\\read-paper', 2).items[0].id, 'skill:exact:docs');
+  assert(query('搜索视频').items[0].disabledReason);
+});
+
+test('navigation reuses a complete list and reconciles an intervening invalidation only once', async () => {
+  const cache = new ResourceCommandCatalogue();
+  let finish!: (result: { resources: Resource[] }) => void, reads = 0;
+  const load = async () => {
+    if (++reads === 1) return new Promise<{ resources: Resource[] }>(resolve => { finish = resolve; });
+    return { resources: [tool('new')] };
+  };
+  const first = cache.current(10, load);
+  await Promise.resolve();
+  const concurrent = cache.current(11, load);
+  finish({ resources: [tool('old')] });
+  const values = await Promise.all([first, concurrent]);
+  assert(values.every(result => result.resources[0].id === 'new'));
+  assert.equal(reads, 2);
+  await cache.current(11, load); assert.equal(reads, 2);
+  await cache.read(load); assert.equal(reads, 3);
+  await assert.rejects(cache.read(async () => ({ resources: [], unavailableReason: '目录暂不可用' })), /暂不可用/);
+  assert(cache.getSnapshot().stale);
+  assert.equal(cache.getSnapshot().resources[0].id, 'new');
 });

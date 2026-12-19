@@ -774,11 +774,7 @@ fn release_idle_at(m: &Manager, at: Instant) -> Result<Value, String> {
     {
         return Ok(json!({"released":[],"paused":false}));
     }
-    let records = m.resource_store(StoreRequest::List).and_then(|value| {
-        serde_json::from_value::<Vec<ResourceRecord>>(value["resources"].clone())
-            .map_err(|e| e.to_string())
-    });
-    let records = match records {
+    let records = match m.catalog_records() {
         Ok(records) => records,
         Err(error) => {
             let mut affected = Vec::new();

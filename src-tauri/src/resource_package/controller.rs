@@ -271,7 +271,7 @@ fn read_resource(manager: &Manager, id: &str) -> Result<ResourceRecord, String> 
         .map_err(|e| e.to_string())
 }
 fn relation_binding(manager: &Manager, id: &str) -> Result<Value, String> {
-    let value = manager.relation_store(crate::resource_relations::StoreRequest::List {
+    let value = manager.relation_store(crate::resource_relations::StoreRequest::Inspect {
         endpoint: crate::resource_relations::Endpoint {
             kind: "tool".into(),
             id: id.into(),

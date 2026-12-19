@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { queryResourceLibrary, resourceLibraryDraft, resourceLibraryEntries } from '../src/resource-library.ts';
+import { createResourceLibrary, queryResourceLibrary, resourceLibraryDraft, resourceLibraryEntries } from '../src/resource-library.ts';
 import type { Resource } from '../src/resources.ts';
 
 const skill = { id: 'same', name: 'Reader', alias: '论文助手', notes: '定理核查', localPath: 'D:/synthetic/skill', categoryId: 'research', favorite: true, status: 'local_only' };
@@ -45,4 +45,16 @@ test('navigation draft validates page sizes and keeps independent reading IDs', 
   assert.equal(draft.page, 1);
   assert.equal(draft.pageSize, 20);
   assert.notEqual(draft.reading!.ids, reading.ids);
+});
+
+test('the mixed index retains both source paths and prioritizes attention over a matching comparison', () => {
+  const linked = { ...skill, repo: 'owner/repo', remotePath: 'papers/reader', sourceId: 'one', status: 'synced', associationPending: true };
+  const catalog = createResourceLibrary([linked], [{ ...tool, sceneEligible: false, version: 'v2.1.0' }]);
+  const all = resourceLibraryDraft();
+  const [pending] = catalog.query({ ...all, attention: true });
+  assert.equal(pending.status, '关联待确认'); assert.equal(pending.tone, 'amber');
+  assert.equal(pending.source, 'owner/repo/papers/reader'); assert.equal(pending.local, skill.localPath);
+  assert.equal(catalog.query({ ...all, query: 'D:\\synthetic\\skill' })[0], pending);
+  assert.equal(catalog.query({ ...all, query: 'v2.1.0' })[0].status, '场景未启用');
+  assert.equal(catalog.query(all), catalog.all);
 });

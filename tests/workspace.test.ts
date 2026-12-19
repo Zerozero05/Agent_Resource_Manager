@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activateWorkspacePane, closeWorkspacePane, createHomePane, markdownHeadingAnchor, navigationState, nextPaneId, openWorkspacePane, outlineId, paneAnchorIndex, paneAnchorScrollTop, paneScrollScale, reorderWorkspacePanes, restorePane, restoreWindow, splitRatioForPosition, splitViewForPanes, visibleWorkspacePaneIds, workspaceForStorage, workspaceShortcut, type WorkspacePane, type WindowWorkspace } from '../src/workspace.ts';
+import { paneTaskBadges, activateWorkspacePane, closeWorkspacePane, createHomePane, markdownHeadingAnchor, navigationState, nextPaneId, openWorkspacePane, outlineId, paneAnchorIndex, paneAnchorScrollTop, paneScrollScale, reorderWorkspacePanes, restorePane, restoreWindow, splitRatioForPosition, splitViewForPanes, visibleWorkspacePaneIds, workspaceForStorage, workspaceShortcut, type WorkspacePane, type WindowWorkspace } from '../src/workspace.ts';
 
 const detail = (id: string, skillId = id): WorkspacePane => ({ id, kind: 'detail', title: `Skill ${skillId}`, skillId, state: {} });
 const sample = (): WindowWorkspace => ({ label: 'main', panes: [createHomePane(), detail('a'), detail('b')], activePaneId: 'b' });
@@ -171,4 +171,16 @@ test('divider positions keep each side at least 320 logical pixels and narrow la
     for (const left of [-100, 200, 900, NaN]) assert.equal(splitRatioForPosition(left, width), 0.5);
   }
   assert.equal(splitRatioForPosition(NaN, 1200), 0.55);
+});
+
+test('task badges count active work once per pane and prefer it over newer completions', () => {
+  const row = (paneId: string, status: string, label: string) => ({ origin: { paneId }, status, label });
+  const badges = paneTaskBadges([
+    row('a', 'failed', '最新失败'), row('b', 'partial', '部分完成'), row('a', 'queued', '排队中'),
+    row('b', 'succeeded', '早期任务'), row('a', 'running', '运行中'), row('', 'running', '无窗口'),
+  ]);
+  assert.deepEqual([...badges], [
+    ['a', { status: 'queued', label: '排队中', count: 2 }],
+    ['b', { status: 'partial', label: '部分完成', count: 0 }],
+  ]);
 });

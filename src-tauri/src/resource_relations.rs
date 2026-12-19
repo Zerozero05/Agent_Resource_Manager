@@ -6,7 +6,7 @@ use crate::{
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(deny_unknown_fields)]
@@ -18,6 +18,13 @@ pub(crate) struct Endpoint {
 pub(crate) enum StoreRequest {
     List {
         endpoint: Endpoint,
+    },
+    /// The original relation fields used for decisions and persisted baselines.
+    Inspect {
+        endpoint: Endpoint,
+    },
+    ToolDependencies {
+        id: String,
     },
     Add {
         dependent: Endpoint,
@@ -31,7 +38,7 @@ pub(crate) enum StoreRequest {
 }
 impl StoreRequest {
     pub(crate) fn writes(&self) -> bool {
-        !matches!(self, Self::List { .. })
+        matches!(self, Self::Add { .. } | Self::Remove { .. })
     }
 }
 struct Edge {
@@ -129,20 +136,22 @@ fn skill_ownership(skill: &Value) -> &'static str {
         "unknown"
     }
 }
-fn endpoints(state: &State, resources: &[ResourceRecord]) -> BTreeMap<Endpoint, Value> {
-    let mut endpoints = BTreeMap::new();
-    for record in resources {
-        let endpoint = Endpoint {
+impl Endpoint {
+    pub(crate) fn describe_tool(tool: &ResourceRecord) -> (Self, Value) {
+        let endpoint = Self {
             kind: "tool".into(),
-            id: record.id.clone(),
+            id: tool.id.clone(),
         };
-        endpoints.insert(endpoint.clone(),json!({"kind":endpoint.kind,"id":endpoint.id,"name":record.name,"exists":true,"ownership":tool_ownership(record),"shared":false}));
+        let mut value = json!({"kind":"tool","id":tool.id,"name":tool.name,"exists":true});
+        if !tool.alias.trim().is_empty() && tool.alias != tool.name {
+            value["alias"] = json!(tool.alias);
+        }
+        (endpoint, value)
     }
-    for skill in &state.skills {
-        let Some(id) = skill["id"].as_str() else {
-            continue;
-        };
-        let endpoint = Endpoint {
+
+    pub(crate) fn describe_skill(skill: &Value) -> Option<(Self, Value)> {
+        let id = skill["id"].as_str()?;
+        let endpoint = Self {
             kind: "skill".into(),
             id: id.into(),
         };
@@ -151,16 +160,79 @@ fn endpoints(state: &State, resources: &[ResourceRecord]) -> BTreeMap<Endpoint, 
             .filter(|name| !name.trim().is_empty())
             .or_else(|| skill["name"].as_str())
             .unwrap_or(id);
-        endpoints.insert(endpoint.clone(),json!({"kind":endpoint.kind,"id":endpoint.id,"name":name,"exists":true,"ownership":skill_ownership(skill),"shared":false}));
+        let mut value = json!({"kind":"skill","id":id,"name":name,"exists":true});
+        if let Some(original) = skill["name"]
+            .as_str()
+            .filter(|raw| *raw != name && !raw.is_empty())
+        {
+            value["originalName"] = json!(original);
+        }
+        Some((endpoint, value))
+    }
+}
+
+fn endpoints(
+    state: &State,
+    resources: &[ResourceRecord],
+    needed: Option<&BTreeSet<&str>>,
+) -> BTreeMap<Endpoint, Value> {
+    let mut endpoints = BTreeMap::new();
+    for record in resources {
+        if needed.is_some_and(|ids| !ids.contains(record.id.as_str())) {
+            continue;
+        }
+        let (endpoint, mut value) = Endpoint::describe_tool(record);
+        value["ownership"] = json!(tool_ownership(record));
+        value["shared"] = Value::Bool(false);
+        endpoints.insert(endpoint, value);
+    }
+    for skill in &state.skills {
+        if needed.is_some_and(|ids| !ids.contains(skill["id"].as_str().unwrap_or_default())) {
+            continue;
+        }
+        if let Some((endpoint, mut value)) = Endpoint::describe_skill(skill) {
+            value["ownership"] = json!(skill_ownership(skill));
+            value["shared"] = Value::Bool(false);
+            endpoints.insert(endpoint, value);
+        }
     }
     endpoints
 }
+// Admission holds the single writer lock. Follow one coherent graph, including
+// paths through Skills and missing endpoints, without rendering a page per hop.
+fn dependency_tools(db: &Connection, id: String) -> Result<Value, String> {
+    revision(db)?;
+    let mut outgoing: BTreeMap<Endpoint, Vec<Endpoint>> = BTreeMap::new();
+    for edge in edges(db)? {
+        outgoing
+            .entry(edge.dependent)
+            .or_default()
+            .push(edge.dependency);
+    }
+    let mut pending = vec![Endpoint {
+        kind: "tool".into(),
+        id: id.clone(),
+    }];
+    let mut tools = BTreeSet::new();
+    while let Some(endpoint) = pending.pop() {
+        // Consuming each adjacency list once bounds work even for cyclic graphs.
+        if let Some(next) = outgoing.remove(&endpoint) {
+            pending.extend(next);
+        }
+        if endpoint.kind == "tool" && endpoint.id != id {
+            tools.insert(endpoint.id);
+        }
+    }
+    Ok(json!(tools))
+}
+
 fn snapshot(
     db: &Connection,
     endpoint: &Endpoint,
-    known: &BTreeMap<Endpoint, Value>,
+    mut known: BTreeMap<Endpoint, Value>,
+    edges: &[Edge],
+    include_candidates: bool,
 ) -> Result<Value, String> {
-    let edges = edges(db)?;
     if !known.contains_key(endpoint)
         && !edges
             .iter()
@@ -169,11 +241,18 @@ fn snapshot(
         return Err("资源端点不存在，请重新读取目录".into());
     }
     let mut users: BTreeMap<&Endpoint, usize> = BTreeMap::new();
-    for edge in &edges {
+    for edge in edges {
         *users.entry(&edge.dependency).or_default() += 1;
     }
     let summary = |endpoint: &Endpoint| {
         let mut value=known.get(endpoint).cloned().unwrap_or_else(||json!({"kind":endpoint.kind,"id":endpoint.id,"name":endpoint.id,"exists":false,"ownership":"unknown"}));
+        // Display-only aliases must not change the stable, versioned update evidence.
+        if !include_candidates {
+            if let Some(fields) = value.as_object_mut() {
+                fields.remove("alias");
+                fields.remove("originalName");
+            }
+        }
         value["shared"] = json!(users.get(endpoint).copied().unwrap_or(0) > 1);
         value
     };
@@ -188,14 +267,25 @@ fn snapshot(
         .filter(|edge| &edge.dependency == endpoint)
         .map(&public_edge)
         .collect();
-    let candidates: Vec<_> = known
-        .keys()
-        .filter(|candidate| *candidate != endpoint)
-        .map(&summary)
-        .collect();
-    Ok(
-        json!({"revision":revision(db)?,"endpoint":summary(endpoint),"dependencies":dependencies,"dependents":dependents,"candidates":candidates}),
-    )
+    // Move the catalogue into the response once. Only endpoints referenced by
+    // edges need independent copies, and the BTreeMap retains stable kind/ID order.
+    let mut response = json!({"revision":revision(db)?});
+    response["dependencies"] = Value::Array(dependencies);
+    response["dependents"] = Value::Array(dependents);
+    response["endpoint"] = summary(endpoint);
+    if !include_candidates {
+        return Ok(response);
+    }
+    known.remove(endpoint);
+    for (key, count) in users {
+        if count > 1 {
+            if let Some(value) = known.get_mut(key) {
+                value["shared"] = Value::Bool(true);
+            }
+        }
+    }
+    response["candidates"] = Value::Array(known.into_values().collect());
+    Ok(response)
 }
 
 /// The caller supplies live state/catalog while holding the single writer lock.
@@ -206,9 +296,27 @@ pub(crate) fn store(
     request: StoreRequest,
     state_revision: u64,
 ) -> Result<(Value, bool), String> {
-    let known = endpoints(state, resources);
+    if let StoreRequest::ToolDependencies { id } = request {
+        if !resources.iter().any(|item| item.id == id) {
+            return Err("资源端点不存在，请重新读取目录".into());
+        }
+        return Ok((dependency_tools(db, id)?, false));
+    }
+    if let StoreRequest::Inspect { endpoint } = request {
+        let edges = edges(db)?;
+        let mut needed = BTreeSet::from([endpoint.id.as_str()]);
+        for edge in &edges {
+            if edge.dependent == endpoint || edge.dependency == endpoint {
+                needed.insert(&edge.dependent.id);
+                needed.insert(&edge.dependency.id);
+            }
+        }
+        let known = endpoints(state, resources, Some(&needed));
+        return Ok((snapshot(db, &endpoint, known, &edges, false)?, false));
+    }
+    let known = endpoints(state, resources, None);
     if let StoreRequest::List { endpoint } = request {
-        return Ok((snapshot(db, &endpoint, &known)?, false));
+        return Ok((snapshot(db, &endpoint, known, &edges(db)?, true)?, false));
     }
     let tx = db.unchecked_transaction().map_err(|e| e.to_string())?;
     let expected = match &request {
@@ -268,7 +376,7 @@ pub(crate) fn store(
     // Removing the final edge of a missing dependent must still return its page.
     let mut response_known = known;
     response_known.entry(endpoint.clone()).or_insert_with(||json!({"kind":endpoint.kind,"id":endpoint.id,"name":endpoint.id,"exists":false,"ownership":"unknown","shared":false}));
-    let result = snapshot(&tx, &endpoint, &response_known)?;
+    let result = snapshot(&tx, &endpoint, response_known, &edges(&tx)?, true)?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok((result, changed))
 }
@@ -654,6 +762,97 @@ mod tests {
             )
             .unwrap();
         assert_eq!(listed["dependents"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn admission_follows_shared_and_cyclic_paths_once_across_missing_skills() {
+        let (dir, mut manager, tool) = setup();
+        let root = dir.path().join("next");
+        std::fs::create_dir(&root).unwrap();
+        let value = crate::resources::handle(
+            &manager,
+            &json!({
+                "action":"resource_register","name":"Next","kind":"cli","rootPath":root
+            }),
+        )
+        .unwrap()
+        .unwrap();
+        let next = Endpoint {
+            kind: "tool".into(),
+            id: value["resource"]["id"].as_str().unwrap().into(),
+        };
+        let one = skill("one");
+        let two = skill("two");
+        let mut revision = 0;
+        for (from, to) in [
+            (&tool, &one),
+            (&one, &next),
+            (&one, &two),
+            (&two, &next),
+            (&next, &tool),
+        ] {
+            revision = add(&manager, from, to, revision)["revision"]
+                .as_u64()
+                .unwrap();
+        }
+        manager.state.skills.clear();
+        let request = StoreRequest::ToolDependencies { id: tool.id };
+        assert!(!request.writes());
+        assert_eq!(manager.relation_store(request).unwrap(), json!([next.id]));
+        assert!(manager
+            .relation_store(StoreRequest::ToolDependencies {
+                id: "absent".into()
+            })
+            .is_err());
+    }
+
+    #[test]
+    fn relation_labels_keep_identity_and_shared_candidates_match_the_edges() {
+        let (dir, mut manager, tool) = setup();
+        manager.state.skills[0]["displayName"] = json!("示例");
+        let mut record: ResourceRecord = serde_json::from_value(
+            manager
+                .resource_store(crate::resources::StoreRequest::Get(tool.id.clone()))
+                .unwrap(),
+        )
+        .unwrap();
+        record.alias = "工具别名".into();
+        let labels = endpoints(&manager.state, std::slice::from_ref(&record), None);
+        assert_eq!(labels[&tool]["alias"], "工具别名");
+        assert_eq!(labels[&tool]["name"], "Tool");
+        assert_eq!(labels[&skill("one")]["originalName"], "One");
+        let first = add(&manager, &skill("one"), &tool, 0);
+        let revision = first["revision"].as_u64().unwrap();
+        let snapshot = add(&manager, &skill("two"), &tool, revision);
+        let candidates = snapshot["candidates"].as_array().unwrap();
+        assert_eq!(candidates.len(), 2);
+        assert_eq!(candidates[0]["name"], "示例");
+        assert_eq!(candidates[1], snapshot["dependencies"][0]["dependency"]);
+        assert_eq!(candidates[1]["shared"], true);
+        let lookup = StoreRequest::Inspect {
+            endpoint: tool.clone(),
+        };
+        assert!(!lookup.writes());
+        let (evidence, changed) = store(
+            &Connection::open(dir.path().join("state/manager.sqlite3")).unwrap(),
+            &manager.state,
+            &[record],
+            lookup,
+            revision,
+        )
+        .unwrap();
+        assert!(!changed);
+        assert!(evidence.get("candidates").is_none());
+        assert_eq!(
+            evidence["endpoint"],
+            json!({"kind":"tool","id":tool.id,"name":"Tool","exists":true,"ownership":"external","shared":true})
+        );
+        let users = evidence["dependents"].as_array().unwrap();
+        assert_eq!(users.len(), 2);
+        assert!(users
+            .iter()
+            .all(|edge| edge["dependency"] == evidence["endpoint"]
+                && edge["dependent"].get("originalName").is_none()));
     }
 
     #[test]

@@ -100,7 +100,7 @@ fn connections(m: &Manager, id: &str) -> Vec<Value> {
 }
 
 fn relations(m: &Manager, id: &str) -> Result<Value, String> {
-    m.relation_store(crate::resource_relations::StoreRequest::List {
+    m.relation_store(crate::resource_relations::StoreRequest::Inspect {
         endpoint: crate::resource_relations::Endpoint {
             kind: "skill".into(),
             id: id.into(),

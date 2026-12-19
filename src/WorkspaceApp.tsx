@@ -6,7 +6,7 @@ import SessionApp from './App';
 import { useTasks, terminalTask, type CheckCompletionStamp } from './tasks';
 import { WorkspaceShell } from './WorkspaceShell';
 import { CheckControl } from './CheckControl';
-import { createHomePane, localHistoryPane, reorderWorkspacePanes, type PaneNavigationPatch, type WorkspaceNavigation, type WorkspacePane, type ScreenPoint, type PaneTaskBadge } from './workspace';
+import { createHomePane, localHistoryPane, reorderWorkspacePanes, type PaneNavigationPatch, type WorkspaceNavigation, type WorkspacePane, type ScreenPoint, paneTaskBadges } from './workspace';
 import { WorkspaceSessionContext, type PaneFocusNavigation, type SessionBridge, type SessionDraft } from './session';
 import './session.css';
 import { isStaleReadSnapshot, readWorkspaceSnapshot, workspaceSkills, type SkillReadBase } from './snapshot-clock';
@@ -68,6 +68,7 @@ export default function WorkspaceApp({ startup = { basicMode: false } }: { start
   const readGenerationWatermark = useRef<number | undefined>(undefined);
   const stateRead = useRef<{ pending?: Promise<void>; requested: boolean }>({ requested: false });
   const tasks = useTasks();
+  const badges = useMemo(() => paneTaskBadges(tasks.tasks), [tasks.tasks]);
   const [drafts, setDrafts] = useState<Record<string, SessionDraft>>({});
   const loaded = useRef(new Set<string>());
   const bridges = useRef(new Map<string, SessionBridge>());
@@ -586,13 +587,6 @@ export default function WorkspaceApp({ startup = { basicMode: false } }: { start
     return () => { cancelled = true; cancelAnimationFrame(frame); };
   }, [workspace, drafts, acceptWorkspace]);
   const pendingTransfers = new Set([...movingIds, ...transfers.filter(transfer => transfer.sourceWindowLabel === label).map(transfer => transfer.paneId)]);
-  const badges = new Map<string, PaneTaskBadge>();
-  for (const task of tasks.tasks) {
-    if (!task.origin.paneId) continue;
-    const existing = badges.get(task.origin.paneId);
-    if (existing && (['queued', 'running'].includes(existing.status) || terminalTask(task))) continue;
-    badges.set(task.origin.paneId, { status: task.status as PaneTaskBadge['status'], label: task.label, count: tasks.tasks.filter(item => item.origin.paneId === task.origin.paneId && !terminalTask(item)).length });
-  }
   return <div className={`desktop-workspace ${closing ? 'workspace-is-closing' : ''}`}>
     {basicMode && <div className="workspace-error" role="status"><span><strong>基本模式</strong> · 只读查看资源与诊断，自动维护和工具启动已暂停；原设置保持不变。{startup.warnings?.join(' ')}</span><button onClick={() => goHome('settings')}>查看保存位置</button></div>}
     {error && <div className="workspace-error" role="alert"><span>{error}</span><button onClick={() => setError('')}>关闭提示</button></div>}

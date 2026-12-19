@@ -25,7 +25,9 @@ export function hasRuntimeAttention(issues?: readonly RuntimeIssue[] | null): bo
 }
 
 export function runtimeAttentionCount(issues?: RuntimeIssue[]) {
-  return uniqueRuntimeIssues(issues || []).filter(runtimeIssueNeedsAttention).length;
+  if (!issues?.length) return 0;
+  if (issues.length === 1) return Number(runtimeIssueNeedsAttention(issues[0]));
+  return uniqueRuntimeIssues(issues).filter(runtimeIssueNeedsAttention).length;
 }
 
 export function requiredExportPaths(result: { exportRequiredFiles?: string[]; requiredFiles?: string[]; files: { path: string }[] }) {

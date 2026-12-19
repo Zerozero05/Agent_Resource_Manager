@@ -17,7 +17,7 @@ export type LibraryStatusGroup = 'local_only' | 'remote_only' | 'synced' | 'chan
 export type LibraryStatusFilter = 'all' | 'attention' | LibraryStatusGroup | 'remote_updated' | 'local_modified' | 'both_modified' | 'docs_updated' | 'unknown_baseline' | 'local_extra' | 'remote_missing' | 'remote_check_required' | 'error';
 export type LibraryQuery = { query?: string; sourceFilter?: LibrarySourceFilter; statusFilter?: LibraryStatusFilter; sort?: LibrarySort; categoryFilter?: string };
 export interface LibraryItem {
-  id: string; name: string; displayName?: string; alias?: string; notes?: string; description?: string; repo?: string | null;
+  id: string; name: string; displayName?: string; version?: string | null; alias?: string; notes?: string; description?: string; repo?: string | null;
   localPath?: string | null; remotePath?: string | null; sourceId?: string | null;
   status?: string; error?: string | null; remoteMissing?: boolean; remoteCheckRequired?: boolean;
   localNotice?: string | null; untrackedFiles?: readonly string[]; runtimeWarnings?: readonly string[]; runtimeIssues?: RuntimeIssue[];
@@ -107,7 +107,7 @@ export function rangeSelection(pageIds: readonly string[], checked: readonly str
   return pageIds.filter(id => range.includes(id) ? value : checked.includes(id));
 }
 const names = new Intl.Collator('zh-Hans', { numeric: true, sensitivity: 'base' });
-const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase();
+const normalize = (value: string) => value.normalize('NFKC').replaceAll('\\', '/').toLocaleLowerCase();
 export function libraryCounts(items: readonly LibraryItem[], sources: readonly { id: string; repo?: string }[]) {
   const repositories = new Set(sources.map(s => s.repo ? s.repo.toLocaleLowerCase() : s.id)).size;
   let local = 0, github = 0, linked = 0;
@@ -150,7 +150,7 @@ function needsAttentionForStatus(skill: LibraryItem, status?: string): boolean {
 }
 function searchableFields(skill: LibraryItem) {
   return [skill.name, skill.displayName, skill.alias, skill.notes, skill.description,
-    skill.repo, skill.localPath, skill.remotePath, skill.readOnly ? '只读' : ''];
+    skill.repo, skill.localPath, skill.remotePath, skill.version, skill.readOnly ? '只读' : ''];
 }
 type SearchFields = ReturnType<typeof searchableFields>;
 const normalizeSearchFields = (fields: SearchFields) => normalize(fields.filter(Boolean).join(' '));
@@ -256,10 +256,28 @@ export function changesSummary(items: readonly LibraryItem[]) {
   return counts;
 }
 export function queryChanges<T extends LibraryItem>(items: readonly T[], options: {query?:string;group?:ChangesFilter} = {}): T[] {
-  return queryLibrary(items,{query:options.query,sort:'status'}).filter(skill => { const group = changesGroup(skill); return !!group && (!options.group || options.group === 'all' || group === options.group); });
+  const pending = queryLibrary(items, { query: options.query, statusFilter: 'attention', sort: 'status' });
+  return !options.group || options.group === 'all' ? pending : pending.filter(skill => changesGroup(skill) === options.group);
 }
+// Comparison state and pending work are independent. Keep the original status
+// for filtering and the evidence view, and surface the actionable reason first.
+export function reviewStatus(skill: LibraryItem) {
+  const status = displayStatus(skill);
+  if (status.group === 'problem' || status.key === 'remote_check_required') return status;
+  if (skill.associationPending) return { ...status, tone: 'amber', label: '关联待确认' };
+  if (runtimeAuditNeedsAttention(skill)) return { ...status, tone: 'amber', label: '文件待核对' };
+  if (status.group === 'changed') return { ...status, label: status.detail };
+  if (status.group !== 'review' && needsAttention(skill)) return { ...status, tone: 'amber', label: '文件待核对' };
+  return status;
+}
+
+export function skillErrorSummary(skill: LibraryItem) {
+  return skill.error?.startsWith('Cannot resolve path (') ? '本地目录不可用' : skill.error?.split('\n')[0];
+}
+
 export function changeReason(skill: LibraryItem): string {
   const status = displayStatus(skill);
+  if (status.key === 'error' && skillErrorSummary(skill) === '本地目录不可用') return '本地目录不可用，请核对目录是否改名、移动或无权访问。';
   if (status.key === 'error') return skill.error || '本次检查未完成，之前的比较结果不能作为当前结论。';
   if (status.key === 'remote_missing') return '远端对应目录已缺失；本地文件继续保留，请核对来源。';
   if (status.key === 'remote_check_required') return '尚未核对当前远端，不能把上次比较结果当作当前状态。';

@@ -109,3 +109,34 @@ test('removing the active scene follows the backend result and does not delete r
   const f = await fixture(async command => command === 'resource_scenes' ? { ...data(), activeSceneId: 'scene-one' } : { ...data(8), scenes: [] });
   await f.render(); await click('管理场景'); await click('移除场景定义'); assert.deepEqual(f.calls.at(-1), { command: 'resource_scene_remove', args: { expectedRevision: 7, id: 'scene-one' } }); assert(host.textContent!.includes('无场景限制')); assert.equal(f.calls.length, 2);
 });
+
+test('large scene pickers retain exact identities across filters, pages and duplicate names', async () => {
+  const candidates = Array.from({ length: 500 }, (_, index) => member('skill', String(index), {
+    name: index < 2 ? 'same name' : `title-${index}`, originalName: `pkg-${index}`,
+  }));
+  const f = await fixture(async () => ({ ...data(), candidates: [...candidates, member('tool', '9', { alias: '工具别名' })] }));
+  await f.render({ annotations: [{ skillId: '20', alias: '写作助手' }] });
+  await click('管理场景'); await click('新建场景'); await name('工作');
+  const checkboxes = () => host.querySelectorAll('.scene-choices input');
+  const search = async (value: string) => {
+    const input = host.querySelector<HTMLInputElement>('[aria-label="搜索场景资源"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    });
+  };
+  assert.equal(checkboxes().length, 20);
+  await check('Skill same name 1');
+  await click('下一页');
+  await check('Skill 写作助手（title-20）');
+  await search('pkg-205'); assert.equal(checkboxes().length, 1);
+  await check('Skill title-205');
+  await search('工具别名'); await check('工具 工具别名（tool-9）');
+  await search(''); await act(async () => host.querySelector<HTMLInputElement>('.scene-lookup input[type="checkbox"]')!.click());
+  assert.equal(checkboxes().length, 4);
+  await click('保存场景');
+  assert.deepEqual(f.calls.at(-1)!.args.members, [
+    { kind: 'skill', id: '1' }, { kind: 'skill', id: '20' }, { kind: 'skill', id: '205' }, { kind: 'tool', id: '9' },
+  ]);
+  assert.equal(f.calls.length, 2);
+});

@@ -140,8 +140,7 @@ fn dispatch_request(m: &mut Manager, request: &Value) -> Result<Value, String> {
     if let Some(value) = resource_runtime::handle(m, request)? {
         return Ok(value);
     }
-    if let Some(mut value) = resources::handle(m, request)? {
-        resource_scenes::decorate(m, request, &mut value)?;
+    if let Some(value) = resources::handle(m, request)? {
         return Ok(value);
     }
     if let Some(value) = local_roots::handle(m, request)? {

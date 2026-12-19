@@ -20,13 +20,30 @@ function recentTasks(tasks: ManagerTask[]) {
   });
 }
 
+const inventoryResponses = new Set([
+  'check_now', 'resource_list', 'resource_relations', 'resource_scenes', 'management_data',
+  'set_settings', 'set_favorite', 'assign_category', 'restore_category_assignments',
+  'create_category', 'rename_category', 'delete_category', 'reorder_categories', 'set_category_color',
+]);
+
+function containsInventory(result: unknown) {
+  if (!result || typeof result !== 'object') return false;
+  const fields = result as Record<string, unknown>;
+  // Mirror the backend's top-level and nested state response envelopes.
+  return [fields, fields.stateSnapshot, fields.snapshot].some(item => {
+    if (!item || typeof item !== 'object') return false;
+    const state = item as Record<string, unknown>;
+    return Array.isArray(state.skills) && Array.isArray(state.sources) && Array.isArray(state.connections);
+  });
+}
+
 function taskForList(task: ManagerTask): ManagerTask {
   // Scheduling keys remain available in the original API response and backend.
   const { resources: _resources, completionStamp: _completionStamp, ...metadata } = task;
-  // Full check requests return the complete application snapshot to their caller. History
-  // keeps the readable task identity, rather than up to 100 old snapshots.
-  // Explicit inspection and run still return the unmodified API response.
-  if (metadata.action !== 'check_now' || metadata.result === undefined) return metadata;
+  // Complete inventory snapshots belong to the active view. Keeping 100 older
+  // copies here would pin every resource tree. Both run and inspect still
+  // return the original result, including any historical snapshot.
+  if (metadata.result === undefined || (!inventoryResponses.has(metadata.action) && !containsInventory(metadata.result))) return metadata;
   const { result: _result, ...listed } = metadata;
   return { ...listed, resultAvailable: metadata.resultAvailable ?? !metadata.resultExpired };
 }
@@ -43,11 +60,11 @@ export function useTasks() {
   const waiters = useRef(new Set<(task: ManagerTask) => void>());
   const clearedIds = useRef(new Set<string>());
   const accept = useCallback((task: ManagerTask) => { for (const waiter of waiters.current) waiter(task); if (mounted.current) setTasks(previous => {
-    if (task.hidden || clearedIds.current.has(task.id)) return previous.filter(item => item.id !== task.id);
     const existing = previous.find(item => item.id === task.id);
-    if (existing && terminalTask(existing) && !terminalTask(task)) return previous;
+    if (task.hidden || clearedIds.current.has(task.id)) return existing ? previous.filter(item => item.id !== task.id) : previous;
+    if (existing && (terminalTask(existing) && !terminalTask(task) || existing.status === 'running' && task.status === 'queued')) return previous;
     const listed = taskForList(task);
-    const current = listed.action !== 'check_now' && listed.result === undefined && !listed.resultExpired && listed.resultAvailable !== false && existing?.result !== undefined ? { ...listed, result: existing.result } : listed;
+    const current = !inventoryResponses.has(listed.action) && listed.result === undefined && !listed.resultExpired && listed.resultAvailable !== false && existing?.result !== undefined ? { ...listed, result: existing.result } : listed;
     // Events and polling can report the same state. Keep consumer identities stable
     // without serializing potentially large results or hiding actual progress changes.
     if (existing && existing.result === current.result && JSON.stringify({ ...existing, result: undefined }) === JSON.stringify({ ...current, result: undefined })) return previous;
@@ -56,8 +73,9 @@ export function useTasks() {
   const acceptClear = useCallback((value: { tasks?: ManagerTask[]; clearedTaskIds: string[] }) => {
     for (const id of value.clearedTaskIds) clearedIds.current.add(id);
     while (clearedIds.current.size > 2000) clearedIds.current.delete(clearedIds.current.values().next().value!);
-    const current = (value.tasks || []).map(taskForList);
-    if (mounted.current) setTasks(previous => recentTasks([...current, ...previous.filter(task => !clearedIds.current.has(task.id) && !current.some(item => item.id === task.id))]));
+    const current = (value.tasks || []).filter(task => !task.hidden && !clearedIds.current.has(task.id)).map(taskForList);
+    const currentIds = new Set(current.map(task => task.id));
+    if (mounted.current) setTasks(previous => recentTasks([...current, ...previous.filter(task => !clearedIds.current.has(task.id) && !currentIds.has(task.id))]));
   }, []);
   useEffect(() => {
     mounted.current = true;
@@ -65,7 +83,14 @@ export function useTasks() {
     let disposed = false;
     let stop: (() => void) | undefined;
     let stopClear: (() => void) | undefined;
-    void api<{ tasks: ManagerTask[] }>('list_tasks').then(value => { if (!disposed) setTasks(previous => recentTasks([...previous, ...value.tasks.filter(task => !task.hidden && !clearedIds.current.has(task.id) && !previous.some(item => item.id === task.id)).map(taskForList)])); }).catch(() => undefined);
+    void api<{ tasks: ManagerTask[] }>('list_tasks').then(value => {
+      if (disposed) return;
+      setTasks(previous => {
+        const existing = new Set(previous.map(task => task.id));
+        const incoming = value.tasks.filter(task => !task.hidden && !clearedIds.current.has(task.id) && !existing.has(task.id));
+        return incoming.length ? recentTasks([...previous, ...incoming.map(taskForList)]) : previous;
+      });
+    }).catch(() => undefined);
     void listen<{ task: ManagerTask }>('task-updated', event => { if (!disposed) accept(event.payload.task); }).then(unlisten => { if (!disposed) stop = unlisten; else unlisten(); }).catch(() => undefined);
     void listen<{ tasks: ManagerTask[]; clearedTaskIds: string[] }>('task-history-cleared', event => { if (!disposed) acceptClear(event.payload); }).then(unlisten => { if (!disposed) stopClear = unlisten; else unlisten(); }).catch(() => undefined);
     return () => { disposed = true; mounted.current = false; stop?.(); stopClear?.(); };

@@ -716,7 +716,7 @@ fn read_resource(m: &Manager, id: &str) -> Result<ResourceRecord, String> {
 }
 
 fn removal_relations(m: &Manager, id: &str) -> Result<(u64, Vec<Value>), String> {
-    let relations = m.relation_store(crate::resource_relations::StoreRequest::List {
+    let relations = m.relation_store(crate::resource_relations::StoreRequest::Inspect {
         endpoint: crate::resource_relations::Endpoint {
             kind: "tool".into(),
             id: id.to_owned(),

@@ -1268,3 +1268,39 @@ test('scene exclusion blocks future calls but keeps parameters, owned task stopp
   await click(button('停止')); assert.deepEqual(calls, ['resource_runtime', 'resource_stop']);
   await render({ ...base, enabled: false, sceneEligible: true, effectiveEnabled: false }); assert.equal(button('使用').disabled, true); assert.equal(button('执行').disabled, true);
 });
+
+test('large tool pages keep the active editor mounted, restore position and use effective capability status', async () => {
+  const resources = Array.from({ length: 101 }, (_, i) => item('tool-' + i));
+  const catalog = [...resources, { ...item('limited'), sceneEligible: false },
+    { ...item('signin'), capabilities: [{ id: 'a', label: '同步', status: 'needs_login' }] }];
+  let saved: ResourcePanelDraft | undefined;
+  const action = async (_: string, command: string) => command === 'resource_list' ? { resources: catalog } : { runs: [] };
+  const view = root(), props = { action, onDraft: (draft: ResourcePanelDraft) => { saved = draft; } };
+  await act(async () => view.render(createElement(ResourcePanel, props)));
+  assert.equal(host.querySelectorAll('.resource-row').length, 20);
+  await click(host.querySelector('[aria-label="下一页工具"]')!);
+  await click(button('tool-24'));
+  const detail = host.querySelector('.resource-detail')!;
+  assert.equal(detail.previousElementSibling, button('tool-24').closest('article'));
+  assert.equal(saved?.page, 2);
+  await click(host.querySelector('[aria-label="上一页工具"]')!);
+  assert.equal(host.querySelector('.resource-detail'), detail);
+  assert.equal(detail.hasAttribute('hidden'), true);
+  await click(host.querySelector('.resource-return-detail')!);
+  assert.equal(saved?.page, 2);
+  assert.equal(detail.hasAttribute('hidden'), false);
+  assert.equal(document.activeElement, detail);
+  await change(host.querySelector<HTMLInputElement>('[aria-label="搜索工具"]')!, 'tool-50');
+  assert.equal(detail.hasAttribute('hidden'), true);
+  assert.match(host.querySelector('.resource-return-detail')!.textContent!, /清除筛选/);
+  await click(host.querySelector('.resource-return-detail')!);
+  assert.equal(saved?.query, '');
+  assert.equal(saved?.page, 2);
+  assert.equal(host.querySelector('.resource-detail'), detail);
+  assert.equal(detail.hasAttribute('hidden'), false);
+  await act(async () => view.render(createElement(ResourcePanel, { ...props, focusResourceId: 'signin', focusRequest: 1 })));
+  assert.equal(saved?.page, 6);
+  assert.equal(host.querySelectorAll('.resource-row').length, 3);
+  assert.deepEqual([...host.querySelectorAll('.resource-state')].map(row => row.textContent), ['管理入口已启用', '场景未启用', '需要登录']);
+  assert.equal(host.querySelector('.resource-detail')!.previousElementSibling, button('signin').closest('article'));
+});
