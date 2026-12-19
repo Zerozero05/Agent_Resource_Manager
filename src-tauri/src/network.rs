@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     io::Read,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -16,6 +16,8 @@ use std::{
 use url::Url;
 
 const CACHE_LIMIT: usize = 64 * 1024 * 1024;
+// Empty and tiny objects still retain a key, headers and LRU metadata.
+const CACHE_ENTRY_LIMIT: usize = 8_192;
 const PROXY_SERVICE: &str = "io.github.skill-manager.proxy";
 
 #[derive(Clone)]
@@ -398,17 +400,68 @@ pub fn pause_api(duration: Duration) {
 
 #[derive(Clone)]
 struct Cached {
-    body: Vec<u8>,
+    body: Arc<Vec<u8>>,
     etag: Option<String>,
     saved: Instant,
     used: u64,
 }
 #[derive(Default)]
 struct Memory {
-    entries: HashMap<String, Cached>,
+    entries: HashMap<Arc<str>, Cached>,
+    // One record per resident key. Evicting many small files must not scan
+    // the whole cache for each victim while other readers are waiting.
+    recency: BTreeMap<u64, Arc<str>>,
     pending: HashSet<String>,
     bytes: usize,
     clock: u64,
+    generation: u64,
+}
+impl Memory {
+    fn reuse(
+        &mut self,
+        key: &str,
+        policy: &CachePolicy,
+        requested: Instant,
+    ) -> Option<Arc<Vec<u8>>> {
+        let entry = self.entries.get_mut(key)?;
+        let valid = match policy {
+            CachePolicy::Immutable => true,
+            CachePolicy::MaxAge(age) => entry.saved.elapsed() < *age,
+            CachePolicy::Revalidate => entry.saved >= requested,
+        };
+        if !valid {
+            return None;
+        }
+        let key = self.recency.remove(&entry.used)?;
+        self.clock += 1;
+        entry.used = self.clock;
+        self.recency.insert(entry.used, key);
+        Some(Arc::clone(&entry.body))
+    }
+
+    fn store(&mut self, key: &str, mut entry: Cached, limit: usize) {
+        if let Some(old) = self.entries.remove(key) {
+            self.bytes -= old.body.len();
+            self.recency.remove(&old.used);
+        }
+        if entry.body.len() > limit {
+            return;
+        }
+        while self.bytes + entry.body.len() > limit || self.entries.len() >= CACHE_ENTRY_LIMIT {
+            let Some((_, oldest)) = self.recency.pop_first() else {
+                return;
+            };
+            if let Some(old) = self.entries.remove(&oldest) {
+                self.bytes -= old.body.len();
+            }
+        }
+        self.clock += 1;
+        entry.used = self.clock;
+        let key: Arc<str> = key.into();
+        self.recency.insert(entry.used, Arc::clone(&key));
+        self.bytes += entry.body.len();
+        self.entries.insert(key, entry);
+    }
 }
 struct Cache {
     memory: Mutex<Memory>,
@@ -436,11 +489,18 @@ pub(crate) fn cache_stats() -> Result<Value, String> {
         serde_json::json!({"bytes":memory.bytes,"entries":memory.entries.len(),"inFlight":memory.pending.len(),"limitBytes":cache.limit}),
     )
 }
-pub fn clear_cache() {
-    if let Ok(mut memory) = cache().memory.lock() {
-        memory.entries.clear();
-        memory.bytes = 0;
+impl Cache {
+    fn clear(&self) {
+        if let Ok(mut memory) = self.memory.lock() {
+            memory.generation = memory.generation.wrapping_add(1);
+            memory.entries = HashMap::new();
+            memory.recency.clear();
+            memory.bytes = 0;
+        }
     }
+}
+pub fn clear_cache() {
+    cache().clear();
 }
 pub enum CachePolicy {
     Immutable,
@@ -456,7 +516,7 @@ pub fn cached(
     key: &str,
     policy: CachePolicy,
     load: impl FnOnce(Option<&str>) -> Result<Loaded, String>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Arc<Vec<u8>>, String> {
     cached_with(cache(), key, policy, load)
 }
 fn cached_with(
@@ -464,23 +524,14 @@ fn cached_with(
     key: &str,
     policy: CachePolicy,
     load: impl FnOnce(Option<&str>) -> Result<Loaded, String>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Arc<Vec<u8>>, String> {
     let requested = Instant::now();
     let mut memory = cache.memory.lock().map_err(|_| "内存缓存不可用")?;
+    let generation = memory.generation;
     loop {
         check_cancelled()?;
-        memory.clock += 1;
-        let used = memory.clock;
-        if let Some(entry) = memory.entries.get_mut(key) {
-            let valid = match policy {
-                CachePolicy::Immutable => true,
-                CachePolicy::MaxAge(age) => entry.saved.elapsed() < age,
-                CachePolicy::Revalidate => entry.saved >= requested,
-            };
-            if valid {
-                entry.used = used;
-                return Ok(entry.body.clone());
-            }
+        if let Some(body) = memory.reuse(key, &policy, requested) {
+            return Ok(body);
         }
         if !memory.pending.contains(key) {
             memory.pending.insert(key.into());
@@ -495,18 +546,19 @@ fn cached_with(
     let previous = memory.entries.get(key).cloned();
     drop(memory);
     let result =
-        load(previous.as_ref().and_then(|entry| entry.etag.as_deref())).and_then(|loaded| {
+        load(previous.as_ref().and_then(|entry| entry.etag.as_deref())).and_then(|mut loaded| {
             if loaded.not_modified {
                 previous
-                    .clone()
                     .map(|mut entry| {
                         entry.saved = Instant::now();
                         entry
                     })
                     .ok_or_else(|| "缓存缺失，无法处理304响应".into())
             } else {
+                // Retain only the payload, not excess capacity from a network buffer.
+                loaded.body.shrink_to_fit();
                 Ok(Cached {
-                    body: loaded.body,
+                    body: Arc::new(loaded.body),
                     etag: loaded.etag,
                     saved: Instant::now(),
                     used: 0,
@@ -515,29 +567,11 @@ fn cached_with(
         });
     let mut memory = cache.memory.lock().map_err(|_| "内存缓存不可用")?;
     memory.pending.remove(key);
-    if let Ok(entry) = &result {
-        if entry.body.len() <= cache.limit {
-            if let Some(old) = memory.entries.remove(key) {
-                memory.bytes -= old.body.len();
-            }
-            while memory.bytes + entry.body.len() > cache.limit {
-                let Some(oldest) = memory
-                    .entries
-                    .iter()
-                    .min_by_key(|(_, entry)| entry.used)
-                    .map(|(key, _)| key.clone())
-                else {
-                    break;
-                };
-                if let Some(old) = memory.entries.remove(&oldest) {
-                    memory.bytes -= old.body.len();
-                }
-            }
-            memory.clock += 1;
-            let mut entry = entry.clone();
-            entry.used = memory.clock;
-            memory.bytes += entry.body.len();
-            memory.entries.insert(key.into(), entry);
+    // A read started before a transport or credential change may finish for
+    // its original caller, but must not repopulate the cleared cache.
+    if memory.generation == generation {
+        if let Ok(entry) = &result {
+            memory.store(key, entry.clone(), cache.limit);
         }
     }
     cache.changed.notify_all();
@@ -757,6 +791,103 @@ mod tests {
         assert!(!memory.entries.contains_key("b"));
     }
     #[test]
+    fn tiny_and_empty_objects_have_a_bounded_recency_index() {
+        let cache = Cache::default();
+        let read = |key: &str| {
+            cached_with(&cache, key, CachePolicy::Immutable, |_| {
+                Ok(Loaded {
+                    body: Vec::new(),
+                    etag: None,
+                    not_modified: false,
+                })
+            })
+            .unwrap()
+        };
+        let oldest = read("0");
+        for n in 1..CACHE_ENTRY_LIMIT {
+            read(&n.to_string());
+        }
+        assert!(Arc::ptr_eq(&oldest, &read("0")));
+        read("extra");
+        let memory = cache.memory.lock().unwrap();
+        assert_eq!(memory.bytes, 0);
+        assert_eq!(memory.entries.len(), CACHE_ENTRY_LIMIT);
+        assert_eq!(memory.recency.len(), CACHE_ENTRY_LIMIT);
+        assert!(memory.entries.contains_key("0"));
+        assert!(!memory.entries.contains_key("1"));
+        assert!(memory
+            .recency
+            .iter()
+            .all(|(clock, key)| memory.entries[key].used == *clock));
+    }
+
+    #[test]
+    fn clearing_during_revalidation_does_not_restore_previous_content() {
+        let cache = Cache::default();
+        let first = cached_with(&cache, "file", CachePolicy::Immutable, |_| {
+            Ok(Loaded {
+                body: vec![1],
+                etag: Some("old".into()),
+                not_modified: false,
+            })
+        })
+        .unwrap();
+        let completed = cached_with(&cache, "file", CachePolicy::Revalidate, |tag| {
+            assert_eq!(tag, Some("old"));
+            cache.clear();
+            Ok(Loaded {
+                body: vec![],
+                etag: None,
+                not_modified: true,
+            })
+        })
+        .unwrap();
+        assert!(Arc::ptr_eq(&first, &completed));
+        {
+            let memory = cache.memory.lock().unwrap();
+            assert_eq!(memory.bytes, 0);
+            assert!(
+                memory.entries.is_empty() && memory.pending.is_empty() && memory.recency.is_empty()
+            );
+        }
+        let next = cached_with(&cache, "file", CachePolicy::Immutable, |tag| {
+            assert_eq!(tag, None);
+            Ok(Loaded {
+                body: vec![2],
+                etag: None,
+                not_modified: false,
+            })
+        })
+        .unwrap();
+        assert_eq!(next.as_slice(), &[2]);
+        assert_eq!(first.as_slice(), &[1]);
+    }
+
+    #[test]
+    fn oversized_replacement_invalidates_the_smaller_cached_response() {
+        let cache = Cache {
+            limit: 2,
+            ..Cache::default()
+        };
+        for size in [1, 2, 3] {
+            let bytes = cached_with(&cache, "file", CachePolicy::Revalidate, |_| {
+                Ok(Loaded {
+                    body: vec![1; size],
+                    etag: None,
+                    not_modified: false,
+                })
+            })
+            .unwrap();
+            assert_eq!(bytes.len(), size);
+            let memory = cache.memory.lock().unwrap();
+            let retained = usize::from(size <= cache.limit);
+            assert_eq!(memory.bytes, retained * size);
+            assert_eq!(memory.entries.len(), retained);
+            assert_eq!(memory.recency.len(), retained);
+        }
+    }
+
+    #[test]
     fn proxy_settings_never_accept_secrets_in_the_public_address() {
         for address in [
             "http://user:secret@127.0.0.1:8080",
@@ -882,14 +1013,16 @@ mod tests {
                 etag: Some("v1".into()),
                 not_modified: false
             }))
-            .unwrap(),
+            .unwrap()
+            .as_slice(),
             b"value"
         );
         assert_eq!(
             cached(&key, CachePolicy::Immutable, |_| panic!(
                 "immutable cache should be reused"
             ))
-            .unwrap(),
+            .unwrap()
+            .as_slice(),
             b"value"
         );
         assert_eq!(
@@ -901,7 +1034,8 @@ mod tests {
                     not_modified: true,
                 })
             })
-            .unwrap(),
+            .unwrap()
+            .as_slice(),
             b"value"
         );
     }
@@ -947,7 +1081,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
         for worker in workers {
-            assert_eq!(worker.join().unwrap(), b"same bytes");
+            assert_eq!(worker.join().unwrap().as_slice(), b"same bytes");
         }
         assert_eq!(count.load(Ordering::SeqCst), 1);
         let failed = format!("cache-test:{}", uuid::Uuid::new_v4());
@@ -961,7 +1095,8 @@ mod tests {
                 etag: None,
                 not_modified: false
             }))
-            .unwrap(),
+            .unwrap()
+            .as_slice(),
             b"recovered"
         );
     }

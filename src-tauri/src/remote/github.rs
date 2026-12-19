@@ -3,7 +3,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::{blocking::Client, Method, StatusCode};
 use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
-use std::{cell::RefCell, collections::BTreeMap, io::Read, time::Duration};
+use std::{cell::RefCell, collections::BTreeMap, io::Read, sync::Arc, time::Duration};
 use url::Url;
 
 pub const MAX_FILE: usize = 4 * 1024 * 1024;
@@ -509,7 +509,7 @@ impl Api {
         // decoded length and Git blob id, never as unverified JSON/base64.
         let bytes =
             if fresh || optional || method != Method::GET || segments.get(1) == Some(&"blobs") {
-                load(None)?.body
+                Arc::new(load(None)?.body)
             } else {
                 let immutable = segments.first() == Some(&"git")
                     && segments.len() == 3
@@ -739,7 +739,7 @@ pub struct Entry {
 
 #[derive(Default)]
 struct SnapshotBytes {
-    files: BTreeMap<(String, String, u64), Vec<u8>>,
+    files: BTreeMap<(String, String, u64), Arc<Vec<u8>>>,
     total: usize,
 }
 
@@ -872,7 +872,7 @@ impl DocumentSnapshot {
             .entry(path, false)?
             .ok_or_else(|| format!("File does not exist at this version: {path}"))?;
         check_read_entry(&entry)?;
-        load_entry(&self.api, &self.commit, self.private, false, &entry)
+        load_entry(&self.api, &self.commit, self.private, false, &entry).map(Arc::unwrap_or_clone)
     }
     pub fn catalog(&self) -> Result<Option<Value>, String> {
         for name in ["skill-catalog.json", "skills/skill-catalog.json"] {
@@ -902,7 +902,7 @@ fn load_entry(
     private: bool,
     fresh: bool,
     e: &Entry,
-) -> Result<Vec<u8>, String> {
+) -> Result<Arc<Vec<u8>>, String> {
     let load = |_: Option<&str>| -> Result<Loaded, String> {
         network::check_cancelled()?;
         let bytes = if private {
@@ -924,7 +924,7 @@ fn load_entry(
         })
     };
     if fresh {
-        Ok(load(None)?.body)
+        Ok(Arc::new(load(None)?.body))
     } else {
         network::cached(
             &api.cache_key(&format!("blob:{}:{}", e.sha, e.size))?,
@@ -1040,7 +1040,7 @@ impl Snapshot {
             let key = (entry.sha.clone(), entry.source.clone(), entry.size);
             if !cache.files.contains_key(&key) && bytes.len() <= MAX_TOTAL - cache.total {
                 cache.total += bytes.len();
-                cache.files.insert(key, bytes);
+                cache.files.insert(key, Arc::new(bytes));
             }
         }
         Ok(())
@@ -1150,22 +1150,22 @@ impl Snapshot {
     fn read_entry_with(
         &self,
         e: &Entry,
-        load: impl FnOnce() -> Result<Vec<u8>, String>,
+        load: impl FnOnce() -> Result<Arc<Vec<u8>>, String>,
     ) -> Result<Vec<u8>, String> {
         check_read_entry(e)?;
         let key = (e.sha.clone(), e.source.clone(), e.size);
         if let Some(bytes) = self.bytes.borrow().files.get(&key) {
-            return Ok(bytes.clone());
+            return Ok(bytes.as_ref().clone());
         }
         let bytes = load()?;
         let mut cache = self.bytes.borrow_mut();
-        // The cache belongs to this immutable repository snapshot only. Once
-        // full, later reads still work without retaining additional bytes.
+        // The index belongs to this snapshot. Verified content can share its
+        // immutable allocation with the network cache; callers own their copy.
         if bytes.len() <= MAX_TOTAL - cache.total {
             cache.total += bytes.len();
-            cache.files.insert(key, bytes.clone());
+            cache.files.insert(key, Arc::clone(&bytes));
         }
-        Ok(bytes)
+        Ok(Arc::unwrap_or_clone(bytes))
     }
     pub fn skill_files(&self, path: &str) -> Result<BTreeMap<String, Entry>, String> {
         if !path.is_empty() {
@@ -1638,7 +1638,7 @@ mod tests {
             let bytes = snapshot
                 .read_entry_with(&entry, || {
                     loads += 1;
-                    Ok(b"skill".to_vec())
+                    Ok(Arc::new(b"skill".to_vec()))
                 })
                 .unwrap();
             assert_eq!(bytes, b"skill");
@@ -1652,7 +1652,7 @@ mod tests {
             .is_err());
         assert_eq!(
             snapshot
-                .read_entry_with(&another, || Ok(b"other".to_vec()))
+                .read_entry_with(&another, || Ok(Arc::new(b"other".to_vec())))
                 .unwrap(),
             b"other"
         );
@@ -1665,7 +1665,7 @@ mod tests {
         another.sha = "d".repeat(40);
         assert_eq!(
             snapshot
-                .read_entry_with(&another, || Ok(b"fresh".to_vec()))
+                .read_entry_with(&another, || Ok(Arc::new(b"fresh".to_vec())))
                 .unwrap(),
             b"fresh"
         );
@@ -1684,6 +1684,31 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_reuses_verified_storage_but_returns_owned_bytes() {
+        let snapshot = cache_snapshot("synthetic/cache", &"a".repeat(40));
+        let bytes = Arc::new(b"skill".to_vec());
+        let entry = Entry {
+            sha: blob_hash(&bytes),
+            mode: "100644".into(),
+            size: bytes.len() as u64,
+            source: "SKILL.md".into(),
+        };
+        let mut read = snapshot
+            .read_entry_with(&entry, || Ok(Arc::clone(&bytes)))
+            .unwrap();
+        assert!(Arc::ptr_eq(
+            snapshot.bytes.borrow().files.values().next().unwrap(),
+            &bytes
+        ));
+        read[0] = b'X';
+        let reread = snapshot
+            .read_entry_with(&entry, || panic!("no second fetch"))
+            .unwrap();
+        assert_eq!(reread, b"skill");
+        assert_eq!(bytes.as_slice(), b"skill");
+    }
+
+    #[test]
     fn snapshot_byte_cache_is_bounded_and_never_shared_across_snapshots() {
         let commit = "a".repeat(40);
         let snapshot = cache_snapshot("synthetic/cache", &commit);
@@ -1696,7 +1721,7 @@ mod tests {
             };
             assert_eq!(
                 snapshot
-                    .read_entry_with(&entry, || Ok(vec![7; MAX_FILE]))
+                    .read_entry_with(&entry, || Ok(Arc::new(vec![7; MAX_FILE])))
                     .unwrap()
                     .len(),
                 MAX_FILE
@@ -1715,7 +1740,7 @@ mod tests {
                 snapshot
                     .read_entry_with(&entry, || {
                         loads += 1;
-                        Ok(b"end".to_vec())
+                        Ok(Arc::new(b"end".to_vec()))
                     })
                     .unwrap(),
                 b"end"
@@ -1749,7 +1774,7 @@ mod tests {
                 separate
                     .read_entry_with(&cached, || {
                         called = true;
-                        Ok(vec![9; MAX_FILE])
+                        Ok(Arc::new(vec![9; MAX_FILE]))
                     })
                     .unwrap()[0],
                 9
