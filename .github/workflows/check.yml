@@ -1,70 +1,228 @@
-name: Windows checks
+name: Windows v0.3.1 packaging and upgrade verification
 on:
   push:
-  pull_request:
-  workflow_dispatch:
+    branches: [codex/qa-package-031-20261221]
 permissions:
   contents: read
+  actions: read
 concurrency:
-  group: windows-checks-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: ${{ startsWith(github.head_ref || github.ref_name, 'fix/') }}
+  group: prepare-release-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
-  check:
+  package:
     runs-on: windows-latest
+    timeout-minutes: 15
+    outputs:
+      setup: ${{ steps.packcheck.outputs.setup }}
     defaults:
       run:
         shell: pwsh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 98eb1a4a031a9a7491f88ed2e62ff3b31a8f7c34
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - name: Candidate version configuration
-        run: ./scripts/package-candidate.ps1 -CheckConfiguration
-      - name: Release payload verification tests
-        run: ./tests/release-payload.test.ps1
-      - name: Release source verification tests
-        run: ./tests/release-source.test.ps1
-      - name: Install package manager
+      - name: Install locked packaging tools
         run: |
-          New-Item -ItemType Directory -Path check-logs | Out-Null
-          @('package-manager.log', 'dependencies.log', 'frontend-build.log', 'frontend-tests.log', 'rust-toolchain.log', 'rust-format.log', 'rust-tests.log', 'rust-clippy.log', 'windows-release-build.log') | ForEach-Object {
-            [IO.File]::WriteAllText((Join-Path check-logs $_), '', [Text.UTF8Encoding]::new($false))
-          }
-          npm install --global pnpm@11.25.0 2>&1 | Tee-Object -FilePath check-logs/package-manager.log -Encoding utf8NoBOM
+          npm install --global pnpm@11.25.0
           if ($LASTEXITCODE -ne 0) { throw 'Package manager installation failed' }
-      - name: Install locked dependencies
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { throw 'Locked packaging tool installation failed' }
+      - name: Download and verify candidate, then prepare seven release assets
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN_ID: '50652446615'
+          CANDIDATE_ARTIFACT: 'Agent_Resource_Manager_v0.3.1_windows_x64_candidate_98eb1a4a031a9a7491f88ed2e62ff3b31a8f7c34'
+          EXPECTED_EXECUTABLE_SHA256: '132702a326ea693b3453c8eee4c755f659ba49cffe0e41bd3395a9b81e764601'
         run: |
-          pnpm install --frozen-lockfile 2>&1 | Tee-Object -FilePath check-logs/dependencies.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
-      - name: Frontend build
+          $releaseCommit = (git rev-parse HEAD).Trim()
+          if ($releaseCommit -cne '98eb1a4a031a9a7491f88ed2e62ff3b31a8f7c34') { throw 'Unexpected source revision' }
+          # The QA branch contains only the workflow. Bind the release source to the pinned checkout.
+          $prepare = (Get-Content -Raw -LiteralPath ./scripts/prepare-release.ps1).Replace('$env:GITHUB_SHA', '$releaseCommit')
+          [IO.File]::WriteAllText((Join-Path $PWD 'scripts/prepare-bound.ps1'), $prepare, [Text.UTF8Encoding]::new($false))
+          ./scripts/prepare-bound.ps1 -CandidateRunId $env:CANDIDATE_RUN_ID -CandidateArtifact $env:CANDIDATE_ARTIFACT -ExpectedExecutableSha256 $env:EXPECTED_EXECUTABLE_SHA256
+      - name: Check the portable executable and its stdio protocol in isolation
+        id: packcheck
         run: |
-          pnpm build 2>&1 | Tee-Object -FilePath check-logs/frontend-build.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Frontend build failed' }
-      - name: Frontend tests
+          $dir = Join-Path $PWD 'outputs/release-assets'
+          $setup = Join-Path $dir 'Agent_Resource_Manager_v0.3.1_windows_x64_setup.exe'
+          $sum = (Get-FileHash -LiteralPath $setup).Hash.ToLowerInvariant()
+          "setup=$sum" >> $env:GITHUB_OUTPUT
+          $temp = Join-Path $env:RUNNER_TEMP 'arm-031-portable'
+          Expand-Archive -LiteralPath (Join-Path $dir 'Agent_Resource_Manager_v0.3.1_windows_x64_portable.zip') -DestinationPath $temp
+          $exe = Join-Path $temp 'app/agent-resource-manager.exe'
+          if ((Get-FileHash -LiteralPath $exe).Hash -ine '132702a326ea693b3453c8eee4c755f659ba49cffe0e41bd3395a9b81e764601') { throw 'Portable executable not identical' }
+          node ./scripts/verify-mcp-stdio.mjs $exe | Tee-Object -FilePath outputs/release-verification/portable-stdio.json
+          if ($LASTEXITCODE -ne 0) { throw 'MCP test failed' }
+      - name: Verify the installed upgrade on a hosted Windows runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_VERSION: ${{ steps.release.outputs.version }}
+          VERIFIED_EXECUTABLE_SHA256: '132702a326ea693b3453c8eee4c755f659ba49cffe0e41bd3395a9b81e764601'
         run: |
-          pnpm test:ui 2>&1 | Tee-Object -FilePath check-logs/frontend-tests.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Frontend tests failed' }
-      - name: Rust checks
-        working-directory: src-tauri
-        run: |
-          rustup update stable --no-self-update 2>&1 | Tee-Object -FilePath ../check-logs/rust-toolchain.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain preparation failed' }
-          cargo fmt --check 2>&1 | Tee-Object -FilePath ../check-logs/rust-format.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Rust formatting check failed' }
-          cargo test --locked 2>&1 | Tee-Object -FilePath ../check-logs/rust-tests.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Rust tests failed' }
-          cargo clippy --locked --all-targets -- -D warnings 2>&1 | Tee-Object -FilePath ../check-logs/rust-clippy.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Rust Clippy check failed' }
-          cargo build --locked --release --features custom-protocol 2>&1 | Tee-Object -FilePath ../check-logs/windows-release-build.log -Encoding utf8NoBOM
-          if ($LASTEXITCODE -ne 0) { throw 'Windows release build failed' }
-      - name: Package Windows candidate
-        id: candidate
-        run: ./scripts/package-candidate.ps1
-      - name: Upload Windows candidate
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') {
+            throw 'The installer lifecycle must run in a fresh GitHub-hosted Windows VM'
+          }
+          $legacyName = 'Skill_Manager_v0.2.11_windows_x64_setup.exe'
+          $legacy = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'arm-legacy-setup')
+          try {
+            gh release download v0.2.11 --repo $env:GITHUB_REPOSITORY --pattern $legacyName --dir $legacy.FullName
+            if ($LASTEXITCODE -ne 0) { throw 'The published v0.2.11 baseline installer could not be downloaded' }
+          } finally {
+            $env:GH_TOKEN = $null
+          }
+          $name = "Agent_Resource_Manager_v$($env:VERIFIED_VERSION)_windows_x64_setup.exe"
+          $assetDirectory = Join-Path $env:GITHUB_WORKSPACE 'outputs/release-assets'
+          $setupLine = @(Get-Content -LiteralPath (Join-Path $assetDirectory 'SHA256SUMS.txt') |
+            Where-Object { $_ -cmatch ('^[0-9a-f]{64}  ' + [regex]::Escape($name) + '$') })
+          if ($setupLine.Count -ne 1) { throw 'Expected exactly one packaged setup checksum' }
+          $parameters = @{
+            OldSetup = (Join-Path $legacy.FullName $legacyName)
+            OldSetupSha256 = 'd1a439fe476d05736c21bb6ee8c59e0ae0bbdaae54943106b5ec3a0b5dbf76aa'
+            OldExecutableSha256 = '1ca90747eca2ac3229762928d05036724229e910463c28be40925e9b2fb2092f'
+            OldVersion = '0.2.11'
+            CurrentSetup = (Join-Path $assetDirectory $name)
+            CurrentSetupSha256 = $setupLine[0].Substring(0, 64)
+            CurrentExecutableSha256 = $env:VERIFIED_EXECUTABLE_SHA256
+            CurrentVersion = $env:VERIFIED_VERSION
+            TestRoot = (Join-Path $env:RUNNER_TEMP 'arm-installed-upgrade')
+          }
+          ./scripts/verify-installed-upgrade.ps1 @parameters
+      - name: Upload installer lifecycle verification
+        if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, Node 24
         with:
-          name: Agent_Resource_Manager_v${{ steps.candidate.outputs.version }}_windows_x64_candidate_${{ github.sha }}
-          path: outputs/ci-candidate/
+          name: Agent_Resource_Manager_installed_upgrade_${{ github.run_id }}_${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arm-installed-upgrade/installed-upgrade-report.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload reviewable release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, Node 24
+        with:
+          name: Agent_Resource_Manager_v${{ steps.release.outputs.version }}_release_assets_${{ github.sha }}
+          path: outputs/release-assets/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
+      - name: Upload packaging verification
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, Node 24
+        with:
+          name: Agent_Resource_Manager_release_verification_${{ github.sha }}
+          path: outputs/release-verification/
+          if-no-files-found: error
+          retention-days: 14
+  stable-upgrade:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 98eb1a4a031a9a7491f88ed2e62ff3b31a8f7c34
+          persist-credentials: false
+      - name: Retrieve the exact reviewed setup from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY -n "Agent_Resource_Manager_v0.3.1_release_assets_$env:GITHUB_SHA" -D outputs/installer
+          if ($LASTEXITCODE -ne 0) { throw 'Installer artifact download failed' }
+          gh release download v0.3.0 --repo $env:GITHUB_REPOSITORY --pattern Agent_Resource_Manager_v0.3.0_windows_x64_setup.exe --dir outputs/stable
+          if ($LASTEXITCODE -ne 0) { throw 'Stable installer download failed' }
+      - name: Verify in-place upgrade from v0.3.0 with unchanged product name
+        env:
+          EXPECTED_SETUP: ${{ needs.package.outputs.setup }}
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Requires isolated Windows' }
+          # Since 0.3.0 the baseline uses the new name. Verify both binaries by hash, and ensure the legacy name stays absent.
+          $test = [IO.File]::ReadAllText((Resolve-Path ./scripts/verify-installed-upgrade.ps1).ProviderPath)
+          $test = $test.Replace('Assert-UpgradeBinary $OldSetup $OldSetupSha256 $OldVersion ''Skill Manager''', 'Assert-UpgradeBinary $OldSetup $OldSetupSha256 $OldVersion ''Agent Resource Manager''')
+          $test = $test.Replace('$oldProgram = Join-Path $app ''skill-manager.exe''', '$oldProgram = Join-Path $app ''agent-resource-manager.exe''')
+          $test = $test.Replace('$OldVersion ''skill-manager.exe'' ''Skill Manager''', '$OldVersion ''agent-resource-manager.exe'' ''Agent Resource Manager''')
+          $test = $test.Replace('if ([IO.File]::Exists($oldProgram))', 'if ([IO.File]::Exists((Join-Path $app ''skill-manager.exe'')) -or (Get-UpgradeHash $oldProgram) -ieq $OldExecutableSha256)')
+          [IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP 'stable-upgrade.ps1'), $test, [Text.UTF8Encoding]::new($false))
+          $parameters = @{
+            OldSetup = (Resolve-Path outputs/stable/Agent_Resource_Manager_v0.3.0_windows_x64_setup.exe).ProviderPath
+            OldSetupSha256 = '248c08d2d51dc6f0ad5313b2e4fab7a5e15a77f9e42569c0dafa026c4f4205f8'
+            OldExecutableSha256 = '06ebb6f4c651a96afae0b01dd539f52ee38efb15ff216a947adab137f48d850e'
+            OldVersion = '0.3.0'
+            CurrentSetup = (Resolve-Path outputs/installer/Agent_Resource_Manager_v0.3.1_windows_x64_setup.exe).ProviderPath
+            CurrentSetupSha256 = $env:EXPECTED_SETUP
+            CurrentExecutableSha256 = '132702a326ea693b3453c8eee4c755f659ba49cffe0e41bd3395a9b81e764601'
+            CurrentVersion = '0.3.1'
+            TestRoot = (Join-Path $env:RUNNER_TEMP 'arm-stable-upgrade')
+          }
+          & (Join-Path $env:RUNNER_TEMP 'stable-upgrade.ps1') @parameters
+          $record = Get-Content -Raw -LiteralPath (Join-Path $env:RUNNER_TEMP 'arm-stable-upgrade/installed-upgrade-report.json') | ConvertFrom-Json
+          if ($record.status -cne 'real-silent-install-upgrade-uninstall-passed' -or !$record.upgradeVerified -or $record.steps.Count -ne 3 -or $record.currentSetupSha256 -ine $env:EXPECTED_SETUP) { throw 'Stable upgrade verification incomplete' }
+      - name: Record upgrade from v0.3.0
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: stable-upgrade-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arm-stable-upgrade/installed-upgrade-report.json
+          if-no-files-found: error
+          retention-days: 14
+  first-launch:
+    needs: [package, stable-upgrade]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 98eb1a4a031a9a7491f88ed2e62ff3b31a8f7c34
+          persist-credentials: false
+      - name: Retrieve the exact reviewed setup from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY -n "Agent_Resource_Manager_v0.3.1_release_assets_$env:GITHUB_SHA" -D outputs/installer
+          if ($LASTEXITCODE -ne 0) { throw 'Installer artifact download failed' }
+      - name: Run the graphical installer, verify shortcuts and open the installed app
+        env:
+          SETUP_SHA: ${{ needs.package.outputs.setup }}
+        run: ./scripts/verify-installed-wizard.ps1 -Setup (Resolve-Path 'outputs/installer/Agent_Resource_Manager_v0.3.1_windows_x64_setup.exe').ProviderPath -SetupSha256 $env:SETUP_SHA -ExecutableSha256 '132702a326ea693b3453c8eee4c755f659ba49cffe0e41bd3395a9b81e764601' -Version '0.3.1' -VerifyFirstLaunch
+      - name: Bind the manifest to the successful wizard and upgrade checks
+        env:
+          SETUP_SHA: ${{ needs.package.outputs.setup }}
+        run: |
+          $wizard = Get-Content -LiteralPath "$env:RUNNER_TEMP/arm-installed-wizard/wizard-report.json" -Raw | ConvertFrom-Json
+          if ($wizard.status -cne 'graphical-wizard-and-installed-first-launch-passed' -or !$wizard.guiVerified -or !$wizard.applicationStartupVerified -or !$wizard.applicationStartup.normalExit -or $wizard.setupSha256 -ine $env:SETUP_SHA) { throw 'Installation checks incomplete' }
+          Set-Location outputs/installer
+          $manifest = Get-Content -LiteralPath SOURCE_MANIFEST.json -Raw | ConvertFrom-Json
+          if ($manifest.sourceCommit -cne '98eb1a4a031a9a7491f88ed2e62ff3b31a8f7c34' -or $manifest.candidateBuildCommit -cne '98eb1a4a031a9a7491f88ed2e62ff3b31a8f7c34' -or $manifest.postCandidateFiles -isnot [array] -or $manifest.postCandidateFiles.Count -ne 0 -or $manifest.sourceCommit -cne $manifest.candidateBuildCommit -or $manifest.installerExecutableSha256 -ine $wizard.executableSha256) { throw 'Installer identity mismatch' }
+          foreach ($line in (Get-Content -LiteralPath SHA256SUMS.txt)) {
+            if ($line -cnotmatch '^([a-f0-9]{64})  ([a-zA-Z0-9_.-]+)$') {throw 'Unexpected asset entry'}
+            if ((Get-FileHash -LiteralPath $Matches[2]).Hash -ine $Matches[1]) {throw 'Unexpected asset hash'}
+          }
+          $manifest.installerWizardVerified = $true
+          $manifest | Add-Member -NotePropertyMembers @{installedFirstLaunchVerified=$true;upgradeFrom='0.2.11';upgradeFromStable='0.3.0';installationRunId=$env:GITHUB_RUN_ID;setupSha256=$env:SETUP_SHA}
+          $manifest | ConvertTo-Json -Depth 8 | Set-Content SOURCE_MANIFEST.json -Encoding utf8NoBOM
+          $names = @(Get-ChildItem -File | Where-Object Name -ne 'SHA256SUMS.txt' | Sort-Object Name)
+          if ($names.Count -ne 6) {throw 'Expected six files plus their checksum index'}
+          $sums = @($names | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant() + '  ' + $_.Name })
+          [IO.File]::WriteAllText((Join-Path $PWD 'SHA256SUMS.txt'), ($sums -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+      - name: Retain final verified assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-v0.3.1-${{ github.run_id }}-${{ github.run_attempt }}
+          path: outputs/installer/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Record wizard and first launch checks
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: wizard-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arm-installed-wizard/wizard-report.json
+          if-no-files-found: error
+          retention-days: 14
