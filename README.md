@@ -2,7 +2,7 @@
 
 Windows-first desktop manager for local and GitHub Agent Skills and independent agent tools. Keep one runtime folder per skill, preserve tools in their original locations, and share registered actions through the desktop and local MCP backend.
 
-**Windows x64 · v0.3.0**　[下载与校验](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.3.0) · [使用指南](docs/USER_GUIDE.md) · [发行说明](docs/RELEASE_v0.3.0.md)
+**Windows x64 · 稳定版 v0.3.0**　[下载与校验](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.3.0) · [使用指南](docs/USER_GUIDE.md) · [发行说明](docs/RELEASE_v0.3.0.md)
 
 在同一工作台管理本地和 GitHub 上的 Skill、独立工具及客户端连接。现有资源从原目录运行。可以从总览查看收藏、任务和来源，也可以用 Ctrl+K 查找资源和操作。
 
@@ -10,7 +10,7 @@ Windows-first desktop manager for local and GitHub Agent Skills and independent 
 - **便携版**　解压到新目录，运行 `app/agent-resource-manager.exe`。全新便携库默认在包根目录的 `data` 保存管理数据。实际路径见「设置 → 保存位置」。
 - **日常操作**　点击 Skill 名称阅读说明，打开「操作」编辑、下载或预览更新。清空搜索后保留来源和状态筛选。侧栏的操作记录先显示摘要，需要时再打开详情。
 
-本地试用版 v0.3.1-dev.3 将分类和操作按任务收起。可在「设置 → 外观 → 自定义侧栏」调整顺序和显示项目。试用时请先阅读[新版入口与独立数据目录](docs/USER_GUIDE.md#preview-031-controls)。
+**预发行版 [v0.3.1-dev.3](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.3.1-dev.3)**　可自定义侧栏、置顶常用资源，在「变化」中重新定位移动过的 Skill。建议解压便携包到新目录试用。[使用方法](docs/USER_GUIDE.md#preview-031-controls) · [预发行说明](docs/RELEASE_v0.3.1-dev.3.md)
 
 [之前的 v0.2.11](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.2.11) · [开发预览及测量记录](docs/RELEASE_v0.3.0-dev.1.md)
 
@@ -186,7 +186,7 @@ v0.2.7通过351项Rust测试、136项Node测试、TypeScript／Vite、格式与C
 
 | 版本 | 日期 | 主要变更 |
 | --- | --- | --- |
-| v0.3.1-dev.3（本地试用） | 2026-12-20 | 1、精简技能库、设置和工具操作，支持侧栏排序及资源置顶。2、增加原目录失效提示和重新定位入口，减少重复查询和列表排版。3、修复侧栏图标偏移、高缩放下的快捷键浮层、分类排序及保存反馈，同步验收脚本。[详情](CHANGELOG.md#preview-031-dev-3) |
+| v0.3.1-dev.3（预发行） | 2026-12-20 | 1、精简技能库、设置和工具操作，支持侧栏排序及资源置顶。2、增加原目录失效提示和重新定位入口，减少重复查询和列表排版。3、修复侧栏图标偏移、高缩放下的快捷键浮层、分类排序及保存反馈，同步验收脚本。4、提供 Windows x64 便携包、安装器、源码及校验清单。[详情](CHANGELOG.md#preview-031-dev-3) |
 | v0.3.1-dev.2（本地试用） | 2026-12-20 | 1、复用已核验的 GitHub 文件内容，减少重复分配。2、限制小文件缓存条目，解决清空后旧请求回填的问题。[详情](CHANGELOG.md#preview-031-dev-2) |
 | v0.3.1-dev.1（本地试用） | 2026-12-20 | 1、加快工具和依赖查询，减少大目录的内存占用。2、支持双向定位关联资源，统一待处理提示，改善分页和小窗口布局。[详情](CHANGELOG.md#preview-031-dev-1) |
 | v0.3.0 | 2026-12-19 | 1、统一管理 Skill、工具与客户端。2、简化导航、设置和任务操作，优化大型技能库搜索与检查。[详情](CHANGELOG.md#release-030) |
