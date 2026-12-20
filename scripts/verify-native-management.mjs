@@ -130,7 +130,7 @@ async function savedViewFlow(app, fixture) {
   const query = fixture.skills[1].id, name = 'Native saved view', renamed = 'Native saved view reviewed';
   await field(app, '搜索 Skill', query); await listNames(app, [fixture.skills[1].displayName]);
   assert(!(await controls(app, fixture.skills[0].displayName, '可横向滚动的 Skill 列表')).length, 'Search did not remove the unmatched real row.');
-  await invoke(app, '保存当前视图'); await field(app, '视图名称', name); await invoke(app, '保存视图'); await text(app, '视图已保存。');
+  await invoke(app, '视图'); await invoke(app, '保存当前视图'); await field(app, '视图名称', name); await invoke(app, '保存视图'); await text(app, '视图已保存。');
   const created = await wait(() => readViews(fixture), rows => rows.filter(row => row.name === name && row.view === 'skills' && row.filters.query === query).length === 1, 'saved view persisted from UI');
   const view = created.find(row => row.name === name);
   await field(app, '搜索 Skill', ''); await listNames(app, fixture.skills.map(skill => skill.displayName));
@@ -164,8 +164,10 @@ async function favoriteHistoryFlow(app, fixture) {
     await enabled(app, `${value ? '取消收藏' : '收藏'} ${skill.displayName}`, '可横向滚动的 Skill 列表');
   }
   await invoke(app, `收藏 ${skill.displayName}`, '可横向滚动的 Skill 列表'); await observe(true);
+  await invoke(app, '操作记录');
   await invoke(app, '撤销管理操作', '管理操作历史'); await observe(false);
   await invoke(app, '重做管理操作', '管理操作历史'); await observe(true);
+  await invoke(app, '关闭操作摘要');
   const after = readState(fixture);
   assert(after.skills.filter(item => item.id !== skill.id).every(item => item.favorite === before.skills.find(prior => prior.id === item.id).favorite), 'Favorite undo/redo affected another Skill.');
   return { skillId: skill.id, states: [false, true, false, true], undoAndRedoThroughRealButtons: true, otherSkillsUnchanged: true, keyboardShortcutVerified: false };

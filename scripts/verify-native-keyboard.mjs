@@ -92,14 +92,16 @@ try {
   app = await NativeUiaSession.launch({ executable, sha256: info.executableSha256, dataDir: fixture.dataset.dataDir, reportPath: join(fixture.dataset.root, 'native-driver.json'), accessibilityInput: true, workbenchOnlyReadiness: true, keyboardInput: true });
   report.native = app.identity; assert.equal(app.identity.functionalKeyboardInputRequested, true);
   step('seed-real-available-management-undo');
-  await button(app, 'Skills', '主要导航');
+  await button(app, '技能库', '主要导航');
   await wait(() => app.call('state', { name: '搜索 Skill' }), rows => list(rows).filter(row => row.type === 'ControlType.Edit' && row.enabled && !row.offscreen).length === 1, 'Skills search input');
   await app.call('search', { index: 1 });
   assert.equal(original.skills.find(skill => skill.id === 'perf-skill-0001').favorite, false);
   await button(app, '收藏 Perf Skill 0001');
   await wait(() => stored(fixture.dataset.dbPath), state => state.skills.find(skill => skill.id === 'perf-skill-0001').favorite === true, 'Actual UI favorite persisted');
+  await button(app, '操作记录');
   const undoBefore = await wait(() => app.call('state', { name: '撤销管理操作' }), rows => list(rows).filter(row => row.type === 'ControlType.Button' && row.enabled && !row.offscreen).length === 1, 'Real management undo available before input editing');
   report.results.managementUndoBeforeInput = undoBefore;
+  await button(app, '关闭操作摘要');
   const tasksBefore = await wait(() => app.call('tasks'), value => {
     const tasks = value.tasks || [];
     const favorite = tasks.filter(task => task.action === 'set_favorite');
@@ -161,7 +163,9 @@ try {
   assert.deepEqual(taskSummary({ tasks: tasksAfterPalette.tasks.filter(task => task.action !== 'resource_list') }), report.results.tasksBeforeInput);
   report.results.tasksAfterPalette = taskSummary(tasksAfterPalette);
   assert.deepEqual(stored(fixture.dataset.dbPath), stateBefore);
+  await button(app, '操作记录');
   report.results.managementUndoAfterInput = await wait(() => app.call('state', { name: '撤销管理操作' }), rows => list(rows).filter(row => row.type === 'ControlType.Button' && row.enabled && !row.offscreen).length === 1, 'Real management undo remains available');
+  await button(app, '关闭操作摘要');
   for (const skill of original.skills) assert.equal(await digest(join(skill.localPath, 'SKILL.md')), skill.localHashes['SKILL.md']);
   report.results.generatedSkillFilesUnchanged = true;
   step('quit-normally'); report.normalExit = (await app.quit()).driverReport.closedNormally; app = null;

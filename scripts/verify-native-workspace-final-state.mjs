@@ -335,7 +335,7 @@ async function main() {
   try {
     const launch = async phase => NativeUiaSession.launch({ executable, sha256: info.executableSha256, dataDir: fixture.dataset.dataDir, reportPath: join(fixture.dataset.root, `${phase}-driver.json`), accessibilityInput: true, workbenchOnlyReadiness: true });
     app = await launch('initial'); report.initialNative = app.identity;
-    report.step = 'open-two-distinct-details'; await invoke(app, 'Skills', '主要导航');
+    report.step = 'open-two-distinct-details'; await invoke(app, '技能库', '主要导航');
     await wait(() => app.call('state', { name: '搜索 Skill' }), value => list(value).some(row => row.type === 'ControlType.Edit' && !row.offscreen && row.enabled), 'Skills search');
     await app.call('search', { index: 0 }); await app.call('openDocument', { index: 0 });
     const first = await wait(() => stored(fixture.dataset.dbPath).workspace, state => state?.windows?.find(window => window.label === 'main')?.panes?.some(pane => pane.kind === 'detail'), 'first detail navigation');

@@ -6,7 +6,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from 'n
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { NativeUiaSession } from './native-uia-client.mjs';
+import { NativeUiaSession, revealToolSetup } from './native-uia-client.mjs';
 import { createPerformanceFixture, FIXTURE_FORMAT } from './performance-fixture.mjs';
 
 // Reuses the generated Agent Reach layout in resource_relocation/tests.rs and
@@ -192,7 +192,7 @@ let app;
 try {
   app = await step('launch-exact-isolated-candidate', () => NativeUiaSession.launch({ executable: info.executable, sha256: info.sha256, transportSha256: info.transportSha256, dataDir: fixture.dataDir, reportPath: join(fixture.root, 'native-driver.json'), accessibilityInput: true }));
   report.native = app.identity; assert.equal(app.identity.executableSha256, info.sha256); assert.ok(same(app.identity.dataDirectory, fixture.dataDir));
-  await invoke(app, '工具', '主要导航'); await invoke(app, '登记现有工具');
+  await invoke(app, '工具', '主要导航'); await revealToolSetup(app); await invoke(app, '登记现有工具');
   const fields = list(await app.call('fields')), roots = fields.filter(item => item.type === 'ControlType.Edit' && item.name.startsWith('原目录') && item.enabled); assert.equal(roots.length, 1);
   await app.call('setField', { name: roots[0].name, value: fixture.relocation.oldRoot }); await invoke(app, '接管现有工具');
   const adoptedPreview = (await task(app, '预览接管', 'preview_resource_adapter')).result;
@@ -204,6 +204,7 @@ try {
   const before = stored(fixture), original = before.resources.find(item => item.id === adopted.id); assert.ok(original);
   const names = [...fixture.relocation.neighbors.map(item => item.name), adopted.name], order = await rowOrder(app, names); assert.deepEqual(order, names);
   report.move = await step('move-only-generated-old-root-to-new-root', () => moveGenerated(fixture));
+  await invoke(app, '维护', '工具详情分区');
   const disclosure = '重新定位目录…', scope = '工具目录重新定位';
   assert.equal(list(await app.call('state', { name: '工具现在所在目录' })).length, 0, 'Relocation must initially be folded.');
   await invoke(app, disclosure); await app.call('setField', { name: '工具现在所在目录', value: fixture.relocation.newRoot });

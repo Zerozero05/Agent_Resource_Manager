@@ -6,7 +6,7 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/pr
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { NativeUiaSession } from './native-uia-client.mjs';
+import { NativeUiaSession, selectSettingsPage } from './native-uia-client.mjs';
 
 // A valid legacy SQLite database is deliberately missing the optional tables.
 // It is not a corrupt database, nor is a stored basicMode flag used as evidence.
@@ -122,14 +122,8 @@ async function disabled(app, name) {
   const values = await wait(() => rows(app, name), value => value.length > 0, name);
   assert.equal(values.length, 1, `Native basic-mode control is ambiguous: ${name}.`); assert.equal(values[0].enabled, false, `Basic-mode write control is enabled: ${name}.`);
 }
-let selectedSettingsGroup = '常规';
 async function settings(app, group) {
-  await invoke(app, '设置', '主要导航');
-  if (!(await rows(app, group)).length) {
-    await invoke(app, `设置分类：${selectedSettingsGroup}`);
-  }
-  await invoke(app, group, '设置分类');
-  selectedSettingsGroup = group;
+  await selectSettingsPage(app, group, invoke);
 }
 async function previewValue(app, temporary) {
   const encoded = Buffer.from(JSON.stringify({ pid: app.identity.pid, created: app.identity.creationFileTime, handle: app.identity.windowHandle })).toString('base64');

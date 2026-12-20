@@ -6,7 +6,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NativeUiaSession } from './native-uia-client.mjs';
+import { NativeUiaSession, revealToolSetup } from './native-uia-client.mjs';
 import { createPerformanceFixture } from './performance-fixture.mjs';
 
 const argumentTokens = process.argv.slice(2);
@@ -92,7 +92,7 @@ async function provenance() {
   return { path, sha256, buildInfoPath, buildInfoSha256: await hash(buildInfoPath), sourceIdentity: buildInfo.sourceIdentity || buildInfo.sourceCommit, version: buildInfo.version };
 }
 async function adopt(app, adapter) {
-  await invoke(app, '登记现有工具'); await fill(app, '原目录', roots[adapter]); await invoke(app, '接管现有工具');
+  await revealToolSetup(app); await invoke(app, '登记现有工具'); await fill(app, '原目录', roots[adapter]); await invoke(app, '接管现有工具');
   await app.call('selectCombo', { name: await field(app, '接管工具类型', 'ControlType.ComboBox'), option: names[adapter] });
   const preview = assertSuccess(await clickTask(app, '预览接管', 'preview_resource_adapter'));
   assert.equal(preview.adapter, adapter); assert.equal(preview.canApply, true); assert.equal(resolve(preview.rootPath).toLowerCase(), resolve(roots[adapter]).toLowerCase());
@@ -106,11 +106,13 @@ async function adopt(app, adapter) {
   return { adapter, resourceId: applied.resource.id, name: applied.resource.name, rootPath: applied.resource.rootPath, version: applied.resource.version, metadataAdopted: true, executedDuringAdoption: false, actions: applied.resource.actions.map(action => ({ id: action.id, label: action.label, mode: action.mode })) };
 }
 async function callAction(app, label, url) {
+  await invoke(app, '使用', '工具详情分区');
   await invoke(app, `使用${label}`);
   if (url) await fill(app, '公开网页 URL', url);
   return actionObservation(await clickTask(app, '执行', 'resource_invoke'));
 }
 async function capability(app) {
+  await invoke(app, '概况', '工具详情分区');
   await invoke(app, '调用证据');
   const result = assertSuccess(await clickTask(app, '读取调用证据', 'resource_capability_evidence'));
   assert.equal(result.scope, 'ownedActionCompletion'); assert.equal(result.outputStored, false); assert.equal(result.parametersStored, false);

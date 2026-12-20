@@ -47,6 +47,9 @@ test('native download preview requires a target within the approved download dir
 });
 
 test('native stage selects its exact version field only inside the update panel', () => {
-  assert.match(beginUiaNativeStage.toString(), /app\.call\('setField', \{ name: '固定版本', value: 'v2', scope: '更新 Perf Update Fixture' \}\)/);
+  const source = beginUiaNativeStage.toString();
+  assert.ok(source.includes("const toolName = seed?.toolName ?? 'Perf Update Fixture'"));
+  assert.ok(source.includes('toolName !== `Perf Update Fixture ${suffix}`'));
+  assert.match(source, /app\.call\('setField', \{ name: '固定版本', value: 'v2', scope: `更新 \$\{toolName\}` \}\)/);
   assert.doesNotMatch(beginUiaNativeStage.toString(), /setField\(app, '固定版本'/);
 });

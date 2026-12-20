@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NativeUiaSession } from './native-uia-client.mjs';
+import { NativeUiaSession, revealToolSetup } from './native-uia-client.mjs';
 import { createPerformanceFixture, FIXTURE_FORMAT } from './performance-fixture.mjs';
 
 // No backend mutation shortcut: even package preparation and candidate commit
@@ -278,6 +278,7 @@ async function packageCycle(version, candidate = false) {
   return { resource: committed.resource, hashes, manifest, sessionId: session.id };
 }
 async function readVersion(version) {
+  await invoke('使用', '工具详情分区');
   await invoke('使用读取版本');
   const result = await taskFrom(`${version}: invoke the actual registered CLI entry`, '执行', 'resource_invoke');
   assert.equal(result.run?.status, 'succeeded'); assert.equal(result.run?.exitCode, 0); assert.equal(result.run?.actionId, 'version');
@@ -304,10 +305,10 @@ if (phase === 'prepare') {
     report.native = app.identity; report.foregroundAwaitRequested = awaitForeground;
     if (awaitForeground) await awaitOwnedForeground();
     await app.call('resize', { width: 1280, height: 850 }); await note('Open official package installation through the real native UI');
-    await invoke('工具', '主要导航'); await invoke('安装发行包'); await invoke('官方软件包');
+    await invoke('工具', '主要导航'); await revealToolSetup(app); await invoke('安装发行包'); await invoke('官方软件包');
     const original = await packageCycle(VERSIONS[0]); report.installed = { id: original.resource.id, name: original.resource.name, rootPath: original.resource.rootPath, version: original.resource.version }; report.originalManifest = original.manifest; await persist();
     await invoke('关闭安装'); report.checks.originalVersionAction = await readVersion(VERSIONS[0]);
-    await invoke('更新运行版本'); await invoke('官方软件包');
+    await invoke('维护', '工具详情分区'); await invoke('更新运行版本'); await invoke('官方软件包');
     const candidate = await packageCycle(VERSIONS[1], true); report.candidateManifest = candidate.manifest; await persist();
     await verifyRetained(original.hashes, report.paths[VERSIONS[0]].runtime);
     const verified = await taskFrom('Verify the actual isolated candidate CLI version/help', '验证候选入口', 'verify_resource_update', 180000);

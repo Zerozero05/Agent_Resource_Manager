@@ -16,6 +16,46 @@ function validPin(pin) {
     && /^[a-f0-9]{16}\\codex\.exe$/i.test(pin.hostExecutable.slice(codexBin.length))
     && pin.exactMcpArgv === true && pin.loadedImageSha256 === null;
 }
+const asRows = value => value == null ? [] : Array.isArray(value) ? value : [value];
+
+async function waitForNavigation(app, labels, preferred) {
+  const deadline = Date.now() + 6000;
+  do {
+    const rows = asRows(await app.call('names'));
+    const matches = rows.filter(row => row.type === 'ControlType.Button' && labels(row.name));
+    if (preferred && matches.filter(row => row.name === preferred).length === 1) return preferred;
+    if (matches.length === 1) return matches[0].name;
+    if (matches.length > 1) throw new Error('Ambiguous workspace control.');
+    await new Promise(resolve => setTimeout(resolve, 80));
+  } while (Date.now() < deadline);
+  throw new Error('Workspace control did not become available.');
+}
+
+// Follow the same two disclosures as the user. The final button is always scoped.
+export async function selectSettingsPage(app, page, invoke) {
+  await invoke(app, '设置', '应用设置');
+  const previousToggle = await waitForNavigation(app, name => name?.startsWith('设置分类：'));
+  const open = asRows(await app.call('state', { name: '搜索设置' })).some(row => row.type === 'ControlType.Edit');
+  if (!open) await invoke(app, previousToggle);
+  const parent = { 维护: '资源管理', 场景: '资源管理', 保存位置: '资源管理', 网络: '网络与 GitHub', GitHub: '网络与 GitHub', 诊断: '高级', 配置导入导出: '高级' }[page];
+  if (parent) {
+    await waitForNavigation(app, name => name === parent);
+    const rows = asRows(await app.call('state', { name: page, scope: '设置分类' }));
+    if (!rows.some(row => row.type === 'ControlType.Button')) await invoke(app, parent, '设置分类');
+  }
+  await invoke(app, page, '设置分类');
+  return { previousToggle, openedClassification: !open };
+}
+
+export async function revealToolSetup(app) {
+  // With an empty catalogue the setup choices are already visible.
+  const name = await waitForNavigation(app, label => label === '添加工具' || label === '登记现有工具', '登记现有工具');
+  if (name === '添加工具') {
+    await app.call('invokeName', { name, scope: '工具管理' });
+    await waitForNavigation(app, label => label === '登记现有工具');
+  }
+}
+
 const pinFields = ['pid', 'createdFileTime', 'parentPid', 'hostCreatedFileTime', 'hostExecutable', 'executable', 'role', 'exactMcpArgv', 'loadedImageSha256'];
 export async function runManagerPreflightCli(arguments_) {
   if (arguments_.length !== 5 || arguments_[0] !== '--manager-preflight' || arguments_[1] !== '--sha256' || arguments_[3] !== '--pinned-transports-base64') throw new Error('Only the fixed manager preflight arguments are accepted.');

@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { lstat, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NativeUiaSession } from './native-uia-client.mjs';
+import { NativeUiaSession, revealToolSetup } from './native-uia-client.mjs';
 import { storedZip } from './performance-load-fixture.mjs';
 
 // The installed target obtains its real ownership receipt through the UI.
@@ -148,7 +148,7 @@ async function openTool(app, name) {
   await fill(app, '搜索工具', name); await invoke(app, name);
 }
 async function install(app, fixture) {
-  await invoke(app, '工具', '主要导航'); await invoke(app, '安装发行包'); await fill(app, '发行包', fixture.archivePath);
+  await invoke(app, '工具', '主要导航'); await revealToolSetup(app); await invoke(app, '安装发行包'); await fill(app, '发行包', fixture.archivePath);
   const inventory = await task(app, '读取清单', 'resource_package_inspect'); assert.equal(inventory.files.length, fixture.files.length);
   for (const file of fixture.files.filter(item => item.role !== 'license')) await app.call('toggle', { name: await fieldName(app, file.path, 'ControlType.CheckBox'), checked: true });
   await select(app, 'settings.json用途', '配置文件');
@@ -200,6 +200,7 @@ async function sourceFlow(app, fixture, installed) {
 }
 async function relations(app, fixture, target) {
   await openTool(app, consumerName);
+  await invoke(app, '关联', '工具详情分区');
   const consumer = await task(app, '依赖关系', 'resource_relations'); assert.deepEqual(consumer.endpoint, { kind: 'tool', id: fixture.consumer.id, name: consumerName, exists: true, ownership: 'external', shared: false });
   assert.deepEqual(consumer.dependencies, []); assert.deepEqual(consumer.dependents, []);
   await select(app, '选择依赖资源', `工具 · ${targetName}`);
@@ -207,25 +208,33 @@ async function relations(app, fixture, target) {
   const incoming = added.dependencies[0]; assert.equal(incoming.dependency.id, target.id); assert.equal(incoming.dependency.kind, 'tool'); assert.equal(incoming.dependency.ownership, 'managed'); assert.equal(incoming.dependent.id, fixture.consumer.id);
   assert.equal(persisted(fixture).relations.length, 1);
   await openTool(app, targetName);
+  await invoke(app, '关联', '工具详情分区');
   const targetRelations = await task(app, '依赖关系', 'resource_relations'); assert.equal(targetRelations.endpoint.id, target.id); assert.equal(targetRelations.dependents.length, 1); assert.equal(targetRelations.dependents[0].id, incoming.id);
+  await invoke(app, '维护', '工具详情分区');
   await invoke(app, '卸载或停用'); await select(app, '本次卸载程度', '卸载运行部分，保留个人资料');
   const blocked = await task(app, '预览本次影响', 'preview_resource_remove'); assert.equal(blocked.canApply, false); assert.equal(blocked.dependents.length, 1); assert.equal(blocked.dependents[0].dependent.id, fixture.consumer.id); assert.equal(blocked.relationsRevision, targetRelations.revision);
   assert.ok(blocked.warnings.some(value => value.includes(consumerName))); assert.ok(blocked.entries.some(value => value.relative === 'runtime.txt' && value.remove));
   await wait(() => control(app, '确认按此清单处理'), value => value && !value.enabled, 'known dependent disables removal confirmation'); await verifyFiles(fixture, true);
+  await invoke(app, '关联', '工具详情分区');
   const removed = await task(app, `移除来自${consumerName}的管理关系`, 'resource_relation_remove'); assert.equal(removed.endpoint.id, fixture.consumer.id); assert.deepEqual(removed.dependencies, []);
   assert.deepEqual(persisted(fixture).relations, []);
   // Incoming-edge removal rereads the same target instead of navigating to its
   // consumer. A new preview is required before the previously blocked action.
+  await invoke(app, '维护', '工具详情分区');
   await wait(() => control(app, '预览本次影响'), value => value?.enabled, 'removal preview after incoming-edge removal');
   assert.equal((await control(app, '确认按此清单处理')).enabled, false);
   const clean = await task(app, '预览本次影响', 'preview_resource_remove'); assert.equal(clean.canApply, true); assert.deepEqual(clean.dependents, []); assert.notEqual(clean.id, blocked.id);
+  await invoke(app, '关联', '工具详情分区');
   await select(app, '选择依赖资源', `工具 · ${consumerName}`);
   const outgoing = await task(app, '添加关系', 'resource_relation_add'); assert.equal(outgoing.endpoint.id, target.id); assert.equal(outgoing.dependencies.length, 1); assert.ok(outgoing.revision > clean.relationsRevision);
   // The metadata-only relation changed after the real removal confirmation was
   // prepared. This actual UI submission must reach and fail the live guard.
+  await invoke(app, '维护', '工具详情分区');
   const rejected = await task(app, '确认按此清单处理', 'apply_resource_remove', /依赖关系已变化/); await verifyFiles(fixture, true); assert.deepEqual(record(fixture, target.id), target);
   await wait(() => control(app, '确认按此清单处理'), value => !value, 'failed one-use removal preview discarded');
+  await invoke(app, '关联', '工具详情分区');
   await task(app, `移除对${consumerName}的依赖关系`, 'resource_relation_remove'); assert.deepEqual(persisted(fixture).relations, []);
+  await invoke(app, '维护', '工具详情分区');
   const final = await task(app, '预览本次影响', 'preview_resource_remove'); assert.equal(final.canApply, true); assert.deepEqual(final.dependents, []); assert.notEqual(final.id, clean.id); assert.ok(final.relationsRevision > clean.relationsRevision);
   await invoke(app, '关闭卸载'); await verifyFiles(fixture, true);
   return { targetId: target.id, consumerId: fixture.consumer.id, realAddAndIncomingRemove: true, knownUserBlockedRemoval: true, requiredFreshPreviewAfterRelationRemoval: true, staleApplyTaskId: rejected.id, staleApplyRejectedBeforeWriting: true, noSuccessfulRemoval: true, finalRelationsEmpty: true };

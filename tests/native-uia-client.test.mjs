@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
 import childProcess from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { NativeUiaSession, assertNoUserManager, runManagerPreflightCli } from '../scripts/native-uia-client.mjs';
+import { NativeUiaSession, assertNoUserManager, runManagerPreflightCli, revealToolSetup, selectSettingsPage } from '../scripts/native-uia-client.mjs';
 
 function driver(closedNormally) {
   const child = new EventEmitter();
@@ -513,4 +513,57 @@ test('PowerShell bound guard rejects absent or redirected Node and mismatched li
   assert.match(guard, /\[string\]::Equals\(\[string\]\$guardParent\.ExecutablePath,\[IO\.Path\]::GetFullPath\(\$GuardNodeExecutable\)/);
   assert.match(guard, /\$guardArguments=@\(\$guardScript,'--manager-preflight','--sha256',\$transportHash,'--pinned-transports-base64',\$PinnedTransportProofBase64\)/);
   assert.doesNotMatch(guard, /Invoke-Expression|\biex\b|--eval| -Command/);
+});
+
+test('settings navigation opens only missing levels and always uses the exact button scope', async () => {
+  for (const wide of [true, false]) {
+    for (const nested of [true, false]) {
+      const calls = [];
+      let visible = wide, advanced = nested;
+      const app = { call: async (command, { name, scope } = {}) => {
+        if (command === 'names') return (visible ? ['设置分类：常规', '高级'] : ['设置分类：常规'])
+          .map(name => ({ name, type: 'ControlType.Button' }));
+        assert.equal(command, 'state');
+        if (name === '搜索设置') return visible ? { type: 'ControlType.Edit' } : [];
+        assert.equal(scope, '设置分类');
+        assert.equal(name, '诊断');
+        return advanced ? [{ type: 'ControlType.Button' }] : [];
+      } };
+      const reply = await selectSettingsPage(app, '诊断', async (session, name, scope) => {
+        assert.equal(session, app);
+        calls.push([name, scope]);
+        if (name === '设置分类：常规') visible = !visible;
+        if (name === '高级') advanced = !advanced;
+        if (name === '诊断') assert.ok(visible && advanced);
+      });
+      assert.deepEqual(reply, { previousToggle: '设置分类：常规', openedClassification: !wide });
+      assert.deepEqual(calls, [
+        ['设置', '应用设置'], ...(!wide ? [['设置分类：常规', undefined]] : []),
+        ...(!nested ? [['高级', '设置分类']] : []), ['诊断', '设置分类'],
+      ]);
+    }
+  }
+});
+
+test('tool setup remains open for empty and populated catalogues, and ambiguous activation fails closed', async () => {
+  for (const empty of [true, false]) {
+    let open = empty, clicks = 0;
+    const app = { call: async (command, options) => {
+      if (command === 'names') return [...(empty ? [] : ['添加工具']), ...(open ? ['登记现有工具'] : [])]
+        .map(name => ({ name, type: 'ControlType.Button' }));
+      assert.equal(command, 'invokeName');
+      assert.deepEqual(options, { name: '添加工具', scope: '工具管理' });
+      open = !open;
+      clicks++;
+    } };
+    await revealToolSetup(app);
+    await revealToolSetup(app);
+    assert.equal(open, true);
+    assert.equal(clicks, empty ? 0 : 1);
+  }
+  const duplicate = { name: '添加工具', type: 'ControlType.Button' };
+  await assert.rejects(revealToolSetup({ call: async command => {
+    assert.equal(command, 'names');
+    return [duplicate, duplicate];
+  } }), /Ambiguous workspace control/);
 });

@@ -198,6 +198,10 @@ async function clearSearch(app) {
   await app.cdp.painted(`${tableRows}.length===20&&document.querySelector(${JSON.stringify(inputSelector)}).value===''`);
 }
 async function sourceFilter(app, github, measured = true) {
+  if (await app.cdp.evaluate(`document.querySelector('[data-panel="filter"]').getAttribute('aria-expanded') !== 'true'`)) {
+    await app.cdp.click('[data-panel="filter"]');
+    await app.cdp.painted(`document.querySelector('[data-panel="filter"]').getAttribute('aria-expanded') === 'true'`);
+  }
   const target = github ? 'GitHub' : '全部';
   const selector = await app.cdp.evaluate(`(()=>{const e=[...document.querySelectorAll('.source-filters button')].find(e=>e.textContent===${JSON.stringify(target)});if(!e)throw new Error('Source filter unavailable');e.dataset.perfFilter='target';return '[data-perf-filter="target"]';})()`);
   const startedAtUtcMs = Date.now(), started = performance.now(); await app.cdp.click(selector);
@@ -207,7 +211,7 @@ async function sourceFilter(app, github, measured = true) {
   if (measured) { report.interactions.push(sample); await emit('interaction', sample); }
 }
 async function openDetail(app, index, measured = false) {
-  await navigation(app, 'Skills', '.skill-table'); await search(app, index, false);
+  await navigation(app, '技能库', '.skill-table'); await search(app, index, false);
   const startedAtUtcMs = Date.now(), started = performance.now();
   await app.cdp.click('.skill-table-row .skill-name-button');
   await app.cdp.painted(`document.querySelector('${activeTab}')?.textContent.includes(${JSON.stringify(`Perf Skill ${String(index).padStart(4, '0')}`)})&&!![...document.querySelectorAll('.session-document .markdown h1')].filter(${visible}).find(e=>e.textContent===${JSON.stringify(`Perf Skill ${String(index).padStart(4, '0')}`)})`);
@@ -224,12 +228,12 @@ async function closeDetails(app) {
   for (;;) { const count = await app.cdp.evaluate(`document.querySelectorAll('.workspace-tab-close').length`); if (!count) break; await app.cdp.click('.workspace-tab-close'); await app.cdp.painted(`document.querySelectorAll('.workspace-tab-close').length<${count}`); }
 }
 async function cycle(app, index, mixed) {
-  await navigation(app, 'Skills', '.skill-table'); await clearSearch(app); await search(app, index % 1000, false); await clearSearch(app);
+  await navigation(app, '技能库', '.skill-table'); await clearSearch(app); await search(app, index % 1000, false); await clearSearch(app);
   await sourceFilter(app, true, false); await sourceFilter(app, false, false);
   await openDetail(app, index % 1000); await tabSample(app, true, false); await tabSample(app, false, false); await closeDetails(app);
   await navigation(app, '设置', '.settings-shell');
   if (mixed) { await navigation(app, '工具', '.resource-panel'); await app.cdp.painted(`document.querySelector('.resource-count')?.textContent.includes('100')`); }
-  await navigation(app, 'Skills', '.skill-table'); await clearSearch(app);
+  await navigation(app, '技能库', '.skill-table'); await clearSearch(app);
 }
 
 async function processSample(app) {
@@ -280,7 +284,7 @@ async function interactionRun(app) {
     // Observe this result before the deliberately bounded task history evicts it.
     if (index === 9) await recordBackground(app, background, 'document');
   }
-  await navigation(app, 'Skills', '.skill-table'); await clearSearch(app);
+  await navigation(app, '技能库', '.skill-table'); await clearSearch(app);
   return firstTask;
 }
 async function stabilityRun(app) {

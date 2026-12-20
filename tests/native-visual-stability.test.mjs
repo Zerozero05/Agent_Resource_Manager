@@ -154,7 +154,7 @@ test('visual requests use one JSON line for the PowerShell ReadLine protocol', a
 function reference() {
     const boxes = { 'result-table': [100, 140, 600, 400], 'result-count': [100, 70, 440, 56], 'result-title': [110, 170, 160, 30], 'closed-tab-slot': [160, 15, 100, 30], 'active-document-tab': [160, 15, 100, 30] };
     return { format: 'agent-resource-manager-native-visual-stability-v1', root, datasetFingerprint: 'fixed', candidateSha256: '9436a75a4cf40316f80702e43c7b4da35067ec9e16a0ce592846599433e9b1aa', semanticReferencePhaseCompleted: true, capture: 'foreground-owned-CopyFromScreen', frame: { left: 60, top: 60, width: 1296, height: 889, dpi: 96 }, policy: visualPolicy,
-        controls: Object.fromEntries(['search', 'clear', 'github', 'all', 'openDocument', 'homeTab', 'documentTab', 'closeDocument', 'check'].map(name => [name, { x: 30, y: 30 }])),
+        controls: Object.fromEntries(['search', 'clear', 'showFilter', 'github', 'all', 'openDocument', 'homeTab', 'documentTab', 'closeDocument', 'check'].map(name => [name, { x: 30, y: 30 }])),
         states: Object.fromEntries(requiredStates.map(name => [name, { semanticConfirmedByNativeDriver: true, rois: requiredRegions(name).map(region => ({ ...region, box: [...(boxes[region.role] || [100, 140, 50, 30])], path: root + '/references/' + name + '-' + region.role + '.png', sha256: 'a'.repeat(64) })) }])) };
 }
 test('visual modes are explicit and reject implicit or extra arguments', () => {
@@ -166,8 +166,8 @@ test('visual modes are explicit and reject implicit or extra arguments', () => {
         assert.throws(() => options(args));
 });
 test('all 66 distinct searches and six shared states are mandatory', () => {
-    assert.equal(requiredStates.length, 72);
-    assert.equal(new Set(requiredStates).size, 72);
+    assert.equal(requiredStates.length, 73);
+    assert.equal(new Set(requiredStates).size, 73);
     assert.equal(requiredStates[0], 'search-0000');
     assert.equal(requiredStates[65], 'search-0065');
     assert.equal(validateReferences(reference(), descriptor), true);
@@ -177,9 +177,9 @@ test('all 66 distinct searches and six shared states are mandatory', () => {
 });
 test('every state has exactly its original ordered ROI roles and semantic source keys', () => {
     const value = reference();
-    assert.equal(Object.values(value.states).reduce((total, state) => total + state.rois.length, 0), 210);
+    assert.equal(Object.values(value.states).reduce((total, state) => total + state.rois.length, 0), 212);
     for (const name of requiredStates) {
-        const expected = name.startsWith('search-') ? 3 : ['all', 'homeDocument', 'document', 'documentTab'].includes(name) ? 2 : name === 'closed' ? 3 : 1;
+        const expected = name.startsWith('search-') ? 3 : ['initial', 'all', 'homeDocument', 'document', 'documentTab'].includes(name) ? 2 : name === 'closed' ? 3 : 1;
         assert.equal(value.states[name].rois.length, expected);
         for (const index of value.states[name].rois.keys()) {
             const missing = reference();

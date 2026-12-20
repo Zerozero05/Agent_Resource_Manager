@@ -57,8 +57,8 @@ async function body(app, expanded) {
 }
 async function navigationGeometry(app) {
   const items = [];
-  for (const name of ['总览', '全部资源', 'Skills', '工具', '变化', '客户端', '设置']) {
-    const control = await unique(app, name, 'ControlType.Button', '主要导航');
+  for (const name of ['总览', '全部资源', '技能库', '工具', '变化', '客户端', '设置']) {
+    const control = await unique(app, name, 'ControlType.Button', name === '设置' ? '应用设置' : '主要导航');
     items.push({ name, ...control.rectangle });
   }
   return items;
@@ -150,7 +150,7 @@ async function run(descriptor, info) {
       item.cycles.push(await cycle(app, 'business-single', emit, !narrow)); await businessReady(app);
       if (!narrow) { await invoke(app, '左右分栏'); await unique(app, '调整工作台与业务页宽度'); item.cycles.push(await cycle(app, 'split', emit, true)); await invoke(app, '恢复单页'); }
       if (narrow) { await invoke(app, '展开侧栏'); await body(app, true); item.screenshots.push(await screenshot(app, fixture, 'narrow-flyout')); await invoke(app, '收起侧栏'); await body(app, false); }
-      await invoke(app, 'Skills', '主要导航'); await ready(() => enabled(app, '搜索 Skill', 'ControlType.Edit'), Boolean, 'the retained Home search control is enabled');
+      await invoke(app, '技能库', '主要导航'); await ready(() => enabled(app, '搜索 Skill', 'ControlType.Edit'), Boolean, 'the retained Home search control is enabled');
       assertion(visible(await app.call('state', { name: 'Perf Skill 0000' })).some(row => row.type === 'ControlType.TabItem'), 'Navigation removed the business tab rather than retaining it.');
       await app.call('selectTab', { name: 'Perf Skill 0000' }); await businessReady(app);
       if (narrow) { await invoke(app, '展开侧栏'); await body(app, true); }
@@ -162,7 +162,7 @@ async function run(descriptor, info) {
       await ready(() => enabled(app, '搜索工具', 'ControlType.Edit'), Boolean, 'the actual mixed tool catalogue is enabled');
       await ready(() => enabled(app, 'Perf Tool 000', 'ControlType.Button'), Boolean, 'the real 100-tool fixture has loaded');
       item.screenshots.push(await screenshot(app, fixture, 'tools'));
-      await invoke(app, '保存当前视图'); await ready(() => enabled(app, '视图名称', 'ControlType.Edit'), Boolean, 'saved-view editing remains available within its toolbar');
+      await invoke(app, '视图', '工具管理'); await invoke(app, '保存当前视图'); await ready(() => enabled(app, '视图名称', 'ControlType.Edit'), Boolean, 'saved-view editing remains available within its toolbar');
       await app.call('setField', { name: '视图名称', value: '布局验收草稿' });
       item.screenshots.push(await screenshot(app, fixture, 'saved-view-editor')); await invoke(app, '取消');
       await invoke(app, '总览', '主要导航');
@@ -190,7 +190,7 @@ async function run(descriptor, info) {
       await invoke(app, 'Perf Skill 0005');
       await ready(() => app.call('state', { name: 'Perf Skill 0005' }), rows => values(rows).some(row => row.type === 'ControlType.TabItem' && row.selected && !row.offscreen), 'unified library opens the original Skill detail');
       item.unifiedLibrary = { toolSearchVisible: true, searchRetainedAfterDashboard: true, originalSkillDetailOpened: true };
-      await invoke(app, '设置', '主要导航'); await unique(app, '设置分类：常规', 'ControlType.Button');
+      await invoke(app, '设置', '应用设置'); await unique(app, '设置分类：常规', 'ControlType.Button');
       item.screenshots.push(await screenshot(app, fixture, 'settings'));
       if (!(await present(app, '设置分类'))) await invoke(app, '设置分类：常规');
       await invoke(app, '外观', '设置分类');

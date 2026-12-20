@@ -6,7 +6,7 @@ import { readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { NativeUiaSession } from './native-uia-client.mjs';
+import { NativeUiaSession, selectSettingsPage } from './native-uia-client.mjs';
 
 const execute = promisify(execFile);
 const format = 'agent-resource-manager-native-appearance-copy-v1';
@@ -106,19 +106,9 @@ async function invoke(app, name, scope) {
 }
 
 async function settingsGroup(app, group) {
-  await invoke(app, '设置', '主要导航');
-  // Names supplies only name/type. Enabled and visibility are inspected through
-  // state immediately before an exact scoped invocation.
-  const settingsNames = await wait(() => app.call('names'), rows => list(rows).some(row => row.type === 'ControlType.Button' && row.name.startsWith('设置分类：')), 'the actual settings classification toggle');
-  const rows = list(await app.call('state', { name: group })).filter(row => row.type === 'ControlType.Button' && row.enabled && !row.offscreen);
-  const toggles = list(settingsNames).filter(row => row.type === 'ControlType.Button' && row.name.startsWith('设置分类：'));
-  assert.equal(toggles.length, 1, `The settings classification toggle must be unique before selecting ${group}.`);
-  if (!rows.length) {
-    await invoke(app, toggles[0].name);
-  }
-  await invoke(app, group, '设置分类');
+  const { previousToggle, openedClassification } = await selectSettingsPage(app, group, invoke);
   await wait(() => app.call('state', { name: `设置分类：${group}` }), values => list(values).filter(row => row.type === 'ControlType.Button' && row.enabled).length === 1, `the selected settings classification ${group}`);
-  return { group, previousToggle: toggles[0].name, openedClassification: !rows.length, selectedToggle: `设置分类：${group}` };
+  return { group, previousToggle, openedClassification, selectedToggle: `设置分类：${group}` };
 }
 
 async function select(app, name, option) {

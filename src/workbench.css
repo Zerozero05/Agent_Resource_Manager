@@ -11,6 +11,8 @@
 .desktop-workspace .workspace-sidebar-frame .sidebar :is(.nav-item, .history-sidebar-entry) {
   display: grid;
   grid-template-columns: var(--nav-icon-column) minmax(0,1fr) auto;
+  /* Reserve the label's line box even when the rail hides its text. */
+  grid-template-rows: minmax(1lh, auto);
   align-items: center;
   column-gap: 0;
   width: 100%;
@@ -50,7 +52,7 @@
   justify-content: start;
   padding-inline: 0;
 }
-.desktop-workspace .sidebar .nav-count { margin:0; padding: 1px 4px; line-height: 1.35; min-width: 0; font-size:.78rem; }
+.desktop-workspace .sidebar .nav-count { margin:0; padding: 0 4px; line-height: 1.3; min-width: 0; font-size:.78rem; }
 .desktop-workspace .sidebar .attention-count { color: var(--accent); background: var(--selected); border-radius: 6px; }
 .desktop-workspace .sidebar :is(.category-select small,.history-sidebar-entry small),
 .desktop-workspace :is(.category-context,.library-summary,.library-pagination,.library-selection-bar) { font-variant-numeric: tabular-nums; }

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile, realpath } from 'node:fs/promises';
 import { join, resolve, relative, isAbsolute, basename, toNamespacedPath } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NativeUiaSession } from './native-uia-client.mjs';
+import { NativeUiaSession, selectSettingsPage } from './native-uia-client.mjs';
 
 // Preparation writes generated initial fixtures only. Run-phase database access
 // is strictly read-only: every tested mutation goes through the real native UI.
@@ -198,12 +198,7 @@ async function task(app, button, action, scope) {
   report.actions.push({ taskId: done.id, action, status: done.status }); await saveReport(); return done.result;
 }
 async function settings(app, group) {
-  await invoke(app, '设置', '主要导航');
-  if (!await availableControl(app, group)) {
-    const toggles = list(await app.call('names')).filter(item => item.type === 'ControlType.Button' && item.name.startsWith('设置分类：'));
-    assert.equal(toggles.length, 1, 'Settings navigation toggle must be unique.'); await invoke(app, toggles[0].name);
-  }
-  await invoke(app, group, '设置分类');
+  await selectSettingsPage(app, group, invoke);
 }
 async function sceneFlow(app, fixture) {
   await settings(app, '场景'); await invoke(app, '管理场景'); await invoke(app, '新建场景');
@@ -249,7 +244,8 @@ async function serviceFlow(app, fixture) {
   async function stage(name) { report.currentStep = name; await saveReport(); }
   async function openTool(record, idle = false) {
     await invoke(app, '工具', '主要导航');
-    if (!await availableControl(app, `使用${record.actions[0].label}`)) await invoke(app, record.name);
+    if (!list(await app.call('names')).some(row => row.name === `${record.name} 详情`)) await invoke(app, record.name);
+    await invoke(app, idle ? '维护' : '使用', '工具详情分区');
     if (idle && !await availableControl(app, '重新读取闲置状态')) await invoke(app, '闲置与保活');
   }
   async function observe(name) {
@@ -300,7 +296,7 @@ async function serviceFlow(app, fixture) {
   assert.equal(marker.mode, 'service'); results.serviceProcessMarker = marker;
 
   await stage('configure-six-second-idle-through-ui');
-  await invoke(app, '闲置与保活');
+  await invoke(app, '维护', '工具详情分区'); await invoke(app, '闲置与保活');
   await invoke(app, `调整${resource.actions[0].label}的闲置设置`);
   await app.call('setField', { name: '闲置分钟数', value: '0.1', numeric: true });
   await app.call('toggle', { name: '已确认此服务可以安全停止', checked: true });
