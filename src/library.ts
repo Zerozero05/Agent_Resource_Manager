@@ -17,7 +17,7 @@ export type LibraryStatusGroup = 'local_only' | 'remote_only' | 'synced' | 'chan
 export type LibraryStatusFilter = 'all' | 'attention' | LibraryStatusGroup | 'remote_updated' | 'local_modified' | 'both_modified' | 'docs_updated' | 'unknown_baseline' | 'local_extra' | 'remote_missing' | 'remote_check_required' | 'error';
 export type LibraryQuery = { query?: string; sourceFilter?: LibrarySourceFilter; statusFilter?: LibraryStatusFilter; sort?: LibrarySort; categoryFilter?: string };
 export interface LibraryItem {
-  id: string; name: string; displayName?: string; alias?: string; notes?: string; description?: string; repo?: string | null;
+  id: string; name: string; displayName?: string; version?: string | null; alias?: string; notes?: string; description?: string; repo?: string | null;
   localPath?: string | null; remotePath?: string | null; sourceId?: string | null;
   status?: string; error?: string | null; remoteMissing?: boolean; remoteCheckRequired?: boolean;
   localNotice?: string | null; untrackedFiles?: readonly string[]; runtimeWarnings?: readonly string[]; runtimeIssues?: RuntimeIssue[];
@@ -107,7 +107,7 @@ export function rangeSelection(pageIds: readonly string[], checked: readonly str
   return pageIds.filter(id => range.includes(id) ? value : checked.includes(id));
 }
 const names = new Intl.Collator('zh-Hans', { numeric: true, sensitivity: 'base' });
-const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase();
+const normalize = (value: string) => value.normalize('NFKC').replaceAll('\\', '/').toLocaleLowerCase();
 export function libraryCounts(items: readonly LibraryItem[], sources: readonly { id: string; repo?: string }[]) {
   const repositories = new Set(sources.map(s => s.repo ? s.repo.toLocaleLowerCase() : s.id)).size;
   let local = 0, github = 0, linked = 0;
@@ -150,7 +150,7 @@ function needsAttentionForStatus(skill: LibraryItem, status?: string): boolean {
 }
 function searchableFields(skill: LibraryItem) {
   return [skill.name, skill.displayName, skill.alias, skill.notes, skill.description,
-    skill.repo, skill.localPath, skill.remotePath, skill.readOnly ? '只读' : ''];
+    skill.repo, skill.localPath, skill.remotePath, skill.version, skill.readOnly ? '只读' : ''];
 }
 type SearchFields = ReturnType<typeof searchableFields>;
 const normalizeSearchFields = (fields: SearchFields) => normalize(fields.filter(Boolean).join(' '));
@@ -210,15 +210,23 @@ export function createLibrarySearch<T extends LibraryItem>(items: readonly T[], 
   };
   return (filters: LibraryDomainFilters) => filterLibraryDomain(items, filters, searchText);
 }
+export function filterLibraryStatus<T extends LibraryItem>(items: readonly T[], statusFilter: LibraryStatusFilter): readonly T[] {
+  return statusFilter === 'all' ? items : items.filter(matchesLibrary({ statusFilter }));
+}
+
 export function queryLibrary<T extends LibraryItem>(items: readonly T[], options: LibraryQuery = {}): T[] {
-  return items.filter(matchesLibrary(options)).sort((a, b) => {
+  const ordered = options.query || options.sourceFilter || options.categoryFilter || options.statusFilter
+    ? items.filter(matchesLibrary(options)) : items.slice();
+  const timestamps = options.sort === 'checked'
+    ? new Map(ordered.map(skill => [skill, Date.parse(skill.lastChecked || '') || 0])) : null;
+  return ordered.sort((a, b) => {
     if (options.sort === 'status') {
       const difference = (priority[skillStatusKey(a)] ?? 10) - (priority[skillStatusKey(b)] ?? 10);
       if (difference) return difference;
     }
-    if (options.sort === 'checked') {
-      const checked = (s: T) => { const time = Date.parse(s.lastChecked || ''); return Number.isFinite(time) ? time : 0; };
-      const difference = checked(b) - checked(a); if (difference) return difference;
+    if (timestamps) {
+      const difference = timestamps.get(b)! - timestamps.get(a)!;
+      if (difference) return difference;
     }
     return names.compare(a.alias || a.displayName || a.name, b.alias || b.displayName || b.name) || names.compare(a.name, b.name) || a.id.localeCompare(b.id);
   });
@@ -256,10 +264,53 @@ export function changesSummary(items: readonly LibraryItem[]) {
   return counts;
 }
 export function queryChanges<T extends LibraryItem>(items: readonly T[], options: {query?:string;group?:ChangesFilter} = {}): T[] {
-  return queryLibrary(items,{query:options.query,sort:'status'}).filter(skill => { const group = changesGroup(skill); return !!group && (!options.group || options.group === 'all' || group === options.group); });
+  const pending = queryLibrary(items, { query: options.query, statusFilter: 'attention', sort: 'status' });
+  return !options.group || options.group === 'all' ? pending : pending.filter(skill => changesGroup(skill) === options.group);
 }
+// Comparison state and pending work are independent. Keep the original status
+// for filtering and the evidence view, and surface the actionable reason first.
+export function reviewStatus(skill: LibraryItem) {
+  const status = displayStatus(skill);
+  if (status.group === 'problem' || status.key === 'remote_check_required') return status;
+  if (skill.associationPending) return { ...status, tone: 'amber', label: '关联待确认' };
+  if (runtimeAuditNeedsAttention(skill)) return { ...status, tone: 'amber', label: '文件待核对' };
+  if (status.group === 'changed') return { ...status, label: status.detail };
+  if (status.group !== 'review' && needsAttention(skill)) return { ...status, tone: 'amber', label: '文件待核对' };
+  return status;
+}
+
+// Only the root canonicalization error with an explicit not-found code is actionable here.
+// An access denial, an unreadable child file or an unavailable remote must remain retryable.
+function directoryKey(path: string) {
+  return path.replaceAll('\\', '/').replace(/^\/\/\?\/UNC\//i, '//').replace(/^\/\/\?\//, '').replace(/\/+$/, '').toLowerCase();
+}
+
+export function missingLocalDirectory(skill: LibraryItem): boolean {
+  if (!skill.localPath || skill.remoteMissing || !skill.error?.startsWith('Cannot resolve path (')) return false;
+  const match = /^Cannot resolve path \((.+?)\): .*\(os error [23]\)\s*$/.exec(skill.error);
+  return !!match && directoryKey(match[1]) === directoryKey(skill.localPath);
+}
+
+export function suggestedLocalDirectory(skill: LibraryItem, skills: readonly LibraryItem[]): string | undefined {
+  if (!missingLocalDirectory(skill) || skill.readOnly || !skill.name.trim()) return;
+  // A renamed directory can keep only the display name. Offer one candidate for manual preview.
+  const peers = skills.filter(item => item.id !== skill.id && item.localPath &&
+    (item.name === skill.name || (skill.displayName?.trim() && item.displayName === skill.displayName)));
+  if (peers.length !== 1) return;
+  const other = peers[0];
+  if (other.readOnly || other.sourceId || other.repo || other.error || other.remoteMissing ||
+      other.associationPending || directoryKey(other.localPath!) === directoryKey(skill.localPath!)) return;
+  return other.localPath || undefined;
+}
+
+export function skillErrorSummary(skill: LibraryItem) {
+  return skill.error?.startsWith('Cannot resolve path (') ? '本地目录不可用' : skill.error?.split('\n')[0];
+}
+
 export function changeReason(skill: LibraryItem): string {
   const status = displayStatus(skill);
+  if (missingLocalDirectory(skill)) return '原目录已找不到。如果移动或改了名，请定位到当前目录。';
+  if (status.key === 'error' && skillErrorSummary(skill) === '本地目录不可用') return '本地目录不可用，请核对目录是否改名、移动或无权访问。';
   if (status.key === 'error') return skill.error || '本次检查未完成，之前的比较结果不能作为当前结论。';
   if (status.key === 'remote_missing') return '远端对应目录已缺失；本地文件继续保留，请核对来源。';
   if (status.key === 'remote_check_required') return '尚未核对当前远端，不能把上次比较结果当作当前状态。';
@@ -274,9 +325,10 @@ export function changeReason(skill: LibraryItem): string {
   const runtime = skill.runtimeIssues === undefined ? skill.runtimeWarnings?.[0] : skill.runtimeIssues?.find(runtimeIssueNeedsAttention)?.reason;
   return runtime || skill.localNotice || (skill.untrackedFiles?.length ? `另有 ${skill.untrackedFiles.length} 个本地文件未纳入文件范围，原文件继续保留。` : '存在需要核对的信息，请查看具体依据。');
 }
-export type ChangeActionKind = 'open' | 'compare' | 'docs' | 'files' | 'check';
-export function changePrimaryAction(skill: LibraryItem): {kind:ChangeActionKind;label:string} {
+export type ChangeActionKind = 'open' | 'compare' | 'docs' | 'files' | 'check' | 'relocate';
+export function changePrimaryAction(skill: LibraryItem, canRelocate = true): {kind:ChangeActionKind;label:string} {
   const status = displayStatus(skill);
+  if (canRelocate && !skill.readOnly && missingLocalDirectory(skill)) return {kind:'relocate',label:'重新定位'};
   if (status.group === 'problem' || status.key === 'remote_check_required') return {kind:'check',label:'重新检查'};
   if (skill.associationPending) return {kind:'open',label:'选择来源'};
   if (runtimeAuditNeedsAttention(skill)) return {kind:'files',label:'查看文件'};

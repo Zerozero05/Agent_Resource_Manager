@@ -29,8 +29,8 @@ const digest = async (path) => hash(await readFile(path));
 const same = (left, right) => resolve(left).toLowerCase() === resolve(right).toLowerCase();
 const sleep = milliseconds => new Promise(done => setTimeout(done, Math.max(0, milliseconds)));
 const sources = async () => Promise.all(sourceFiles.map(async (path) => ({ path, sha256: await digest(path) })));
-const requiredControls = ['search', 'clear', 'github', 'all', 'openDocument', 'homeTab', 'documentTab', 'closeDocument', 'check'];
-export const requiredStates = Object.freeze([...Array.from({ length: 66 }, (_, index) => `search-${String(index).padStart(4, '0')}`), 'all', 'github', 'document', 'homeDocument', 'documentTab', 'closed']);
+const requiredControls = ['search', 'clear', 'showFilter', 'github', 'all', 'openDocument', 'homeTab', 'documentTab', 'closeDocument', 'check'];
+export const requiredStates = Object.freeze([...Array.from({ length: 66 }, (_, index) => `search-${String(index).padStart(4, '0')}`), 'initial', 'all', 'github', 'document', 'homeDocument', 'documentTab', 'closed']);
 export const visualPolicy = Object.freeze({ match: 'exact-normalized-BGRA', matchTimeoutMs: 15000, stableObservations: 2, observationGapMs: 50, referenceSettleMs: 250, preparationIdleMs: 120000, normalQuitWaitMs: 180000 });
 const tableName = '可横向滚动的 Skill 列表';
 const documentParagraph = '仅用于隔离的本地性能验收，不调用外部程序，不连接远端。';
@@ -42,7 +42,7 @@ export function requiredRegions(state) {
     if (state.startsWith('search-')) {
         return [{ role: 'result-title', source: { kind: 'native-element', name: `Perf Skill ${state.slice(7)}`, scope: tableName, type: 'ControlType.Button' } }, table, counter];
     }
-    if (state === 'all' || state === 'homeDocument') return [table, counter];
+    if (state === 'initial' || state === 'all' || state === 'homeDocument') return [table, counter];
     if (state === 'github') return [{ role: 'empty-filter-title', source: { kind: 'native-element', name: '当前筛选无结果' } }];
     if (state === 'document' || state === 'documentTab') {
         return [{ role: 'active-document-tab', source: { kind: 'native-element', name: 'Perf Skill 0000', scope: '工作区标签', type: 'ControlType.TabItem', selected: true } }, paragraph];
@@ -345,6 +345,10 @@ async function references(descriptor) {
             ref.states[name] = { semanticConfirmedByNativeDriver: true, semantic, rois };
         }
         await point('search', '搜索 Skill', undefined, 'ControlType.Edit');
+        await point('showFilter', '筛选');
+        await semanticList(null);
+        await capture('initial', await tableRois(), 'Native initial list with source options collapsed.');
+        await nativeClick('showFilter');
         await point('github', 'GitHub', '来源筛选');
         await point('all', '全部', '来源筛选');
         await point('check', '检查本地与 GitHub 变化');
@@ -543,6 +547,8 @@ async function run(descriptor, pilot) {
             assert.ok(performance.now() < deadline, 'Active tasks prevent an idle sample.');
             await sleep(50);
         } const raw = await observe(descriptor, identity, env, 'sample'), current = await visual.call('identity'); assert.equal(raw.inputTickBefore, current.lastInputTick); assert.equal(raw.lastInputTick, current.lastInputTick); return { ...idleObservation(raw, identity, cpus().length), elapsedMs, observedAt: new Date().toISOString() }; }
+        await waitState('initial');
+        await click('showFilter');
         await waitState('all');
         if (pilot) {
             for (let index = 0; index < 2; index++) {

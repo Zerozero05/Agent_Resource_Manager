@@ -10,12 +10,12 @@ export type LocalRelocationPreview = {
 type Action = <T>(label: string, command: string, args: Record<string, unknown>) => Promise<T>;
 export type SkillRelocationDraft = { path: string; preview: LocalRelocationPreview | null };
 type Props = {
-  skillId: string; oldPath: string; readOnly: boolean; action: Action;
+  skillId: string; oldPath: string; suggestion?: string; readOnly: boolean; action: Action;
   chooseDirectory: () => Promise<string | null>; onApplied: (result: unknown) => void; onClose: () => void;
   initialDraft?: SkillRelocationDraft; onDraft: (draft: SkillRelocationDraft) => void;
 };
 
-export function SkillRelocation({ skillId, oldPath, readOnly, action, chooseDirectory, onApplied, onClose, initialDraft, onDraft }: Props) {
+export function SkillRelocation({ skillId, oldPath, suggestion, readOnly, action, chooseDirectory, onApplied, onClose, initialDraft, onDraft }: Props) {
   const [path, setPath] = useState(initialDraft?.path || ''), [preview, setPreview] = useState<LocalRelocationPreview | null>(() => !readOnly && initialDraft?.preview?.skillId === skillId ? initialDraft.preview : null);
   const [busy, setBusy] = useState(''), [error, setError] = useState('');
   const alive = useRef(true), pending = useRef(false), generation = useRef(0), allowed = useRef(!readOnly);
@@ -61,6 +61,11 @@ export function SkillRelocation({ skillId, oldPath, readOnly, action, chooseDire
     <p>选择这份 Skill 现在所在的目录，先核对对应关系，再更新管理记录。不会移动原文件或改变客户端实际入口。</p>
     <div className="skill-relocation-original"><span>原目录</span><code>{oldPath}</code></div>
     <form onSubmit={event => { event.preventDefault(); void inspect(); }}>
+      {suggestion && !readOnly && !preview && <div className="relocation-suggestion">
+        <div><strong>发现同名的本地 Skill</strong><code>{suggestion}</code></div>
+        {path !== suggestion && <button type="button" className="text-button" disabled={!!busy} onClick={() => changePath(suggestion)}>填入此目录</button>}
+        {path === suggestion && <span role="status">请预览并核对，确认后才会关联。</span>}
+      </div>}
       <label className="field-label">现在的 Skill 目录<input aria-label="现在的 Skill 目录" value={path} placeholder="选择或填写包含 SKILL.md 的现有目录" disabled={locked} onChange={event => changePath(event.target.value)} /></label>
       <div className="skill-relocation-actions"><button type="button" className="button secondary" disabled={readOnly || !!busy} onClick={() => void choose()}><FolderOpen size={15} />选择目录</button><button type="submit" className="button secondary" disabled={readOnly || !!busy || !path.trim()}>预览对应关系</button></div>
     </form>

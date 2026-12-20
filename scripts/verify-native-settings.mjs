@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { NativeUiaSession } from './native-uia-client.mjs';
+import { NativeUiaSession, selectSettingsPage } from './native-uia-client.mjs';
 
 // All runtime writes are real UI actions. SQLite is writable only while creating
 // a new inert fixture. The auxiliary UIA read below never focuses or writes.
@@ -150,16 +150,8 @@ async function invoke(app, name, scope) {
   await wait(() => control(app, name, 'ControlType.Button', scope), value => value, name);
   return app.call('invokeName', { name, ...(scope ? { scope } : {}) });
 }
-let selectedSettingsGroup = '常规';
 async function settings(app, group) {
-  await invoke(app, '设置', '主要导航');
-  // The narrow-window outline does not exist until its disclosure is opened.
-  // Observe the group without that scope, then require the exact scoped action.
-  if (!await control(app, group, 'ControlType.Button')) {
-    await invoke(app, `设置分类：${selectedSettingsGroup}`);
-  }
-  await invoke(app, group, '设置分类');
-  selectedSettingsGroup = group;
+  await selectSettingsPage(app, group, invoke);
 }
 async function task(app, button, action) {
   const old = new Set((await app.call('tasks')).tasks.map(item => item.id)); await invoke(app, button);
@@ -222,7 +214,7 @@ async function diagnostics(app, fixture, info) {
 }
 async function space(app, fixture, targetIndex = 0) {
   if (targetIndex > 0) await invoke(app, '返回工作台');
-  await invoke(app, 'Skills', '主要导航'); await invoke(app, fixture.skills[targetIndex].displayName, '可横向滚动的 Skill 列表');
+  await invoke(app, '技能库', '主要导航'); await invoke(app, fixture.skills[targetIndex].displayName, '可横向滚动的 Skill 列表');
   const before = (await app.call('tasks')).tasks.filter(item => item.action === 'resource_space').length;
   assert.equal(before, targetIndex * 2, 'Space measurement ran before its explicit UI action.');
   await invoke(app, '空间明细'); await wait(() => control(app, '统计本目录空间'), value => value, 'expanded space panel');

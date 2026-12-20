@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, writeFile, readFile, lstat, realpath, unlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, relative, resolve, isAbsolute } from 'node:path';
-import { NativeUiaSession } from './native-uia-client.mjs';
+import { NativeUiaSession, revealToolSetup } from './native-uia-client.mjs';
 import { storedZip } from './performance-load-fixture.mjs';
 
 // Generated text only. No installed tool, private database, registry value,
@@ -94,7 +94,7 @@ async function hashes(root, files) { return Object.fromEntries(await Promise.all
 async function verifyHashes(root, expected) { for (const [path, expectedHash] of Object.entries(expected)) if (hash(await readFile(join(root, path))) !== expectedHash) throw new Error(`Preserved generated content changed: ${join(root, path)}`); }
 async function install(app, fixture, suffix, checkIndependence = false) {
   const archive = fixture.archives.find(file => file.name === 'v1'), target = join(fixture.resourcesRoot, suffix);
-  await invoke(app, '安装发行包'); await field(app, '发行包', archive.path); await taskFrom(app, '读取清单', 'resource_package_inspect');
+  await revealToolSetup(app); await invoke(app, '安装发行包'); await field(app, '发行包', archive.path); await taskFrom(app, '读取清单', 'resource_package_inspect');
   for (const file of archive.files.filter(file => file.role !== 'license')) { await toggle(app, file.path); await select(app, `${file.path}用途`, ({ runtime: '运行文件', privateDependency: '专用依赖', configuration: '配置文件', userData: '用户数据', cache: '缓存', localModification: '本地改造' })[file.role]); }
   const name = `Native Lifecycle ${suffix}`; await field(app, '名称', name); await field(app, '固定版本', 'v1');
   if (checkIndependence) {
@@ -109,6 +109,7 @@ async function install(app, fixture, suffix, checkIndependence = false) {
   const result = (await taskFrom(app, '确认安装这些文件', 'apply_resource_install')).result;
   if (!result?.complete || !same(result.resource?.rootPath || '', target)) throw new Error('Native generated installation did not complete.');
   await verifyHashes(target, Object.fromEntries(archive.files.map(file => [file.path, file.sha256])));
+  await invoke(app, '维护', '工具详情分区');
   return { name, root: target, resourceId: result.resource.id, preview, result };
 }
 async function repairAndStage(app, fixture, installed) {

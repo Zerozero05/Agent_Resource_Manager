@@ -106,7 +106,7 @@ try {
     let saved = [];
     do { saved = asList(await app.call('state', { name: '设置已保存。' })); if (saved.some(value => !value.offscreen)) break; await new Promise(done => setTimeout(done, 100)); } while (Date.now() < deadline);
     assert.ok(saved.some(value => !value.offscreen), 'The old native UI did not confirm that settings were saved.');
-    await app.call('invokeName', { name: 'Skills' });
+    await app.call('invokeName', { name: '技能库', scope: '主要导航' });
     const navigationDeadline = Date.now() + 20000;
     let searchFields = [];
     do { searchFields = asList(await app.call('state', { name: '搜索 Skill' }, Math.max(1, navigationDeadline - Date.now()))); if (searchFields.some(value => value.type === 'ControlType.Edit' && !value.offscreen)) break; await new Promise(done => setTimeout(done, 100)); } while (Date.now() < navigationDeadline);

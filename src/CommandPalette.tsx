@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, X } from 'lucide-react';
-import { commandShortcut, queryCommands, type Command } from './commands';
+import { commandShortcut, createCommandSearch, type Command } from './commands';
 import './command-palette.css';
 
 export function CommandPalette({ commands, active = true, loading = false, notice = '', onOpen, onOpenChange, onChoose }: {
@@ -9,6 +9,7 @@ export function CommandPalette({ commands, active = true, loading = false, notic
   onOpen?: () => void; onOpenChange?: (open: boolean) => void; onChoose: (command: Command) => void;
 }) {
   const [open, setOpen] = useState(false), [query, setQuery] = useState('');
+  const [recentQueries, setRecentQueries] = useState<string[]>([]);
   const [selected, setSelected] = useState('');
   const input = useRef<HTMLInputElement>(null), panel = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null), composing = useRef(false);
@@ -20,13 +21,15 @@ export function CommandPalette({ commands, active = true, loading = false, notic
     if (!showing) return undefined;
     return typeof commands === 'function' ? commands() : commands;
   }, [commands, showing]);
-  const matches = useMemo(() => commandList ? queryCommands(commandList, query) : [], [commandList, query]);
-  const visible = matches.slice(0, 60);
+  const search = useMemo(() => commandList && createCommandSearch(commandList), [commandList]);
+  const { items: visible, total } = useMemo(() => search?.(query, 60) ?? { items: [], total: 0 }, [search, query]);
   const current = visible.find(command => command.id === selected) || visible[0];
   const currentIndex = current ? visible.indexOf(current) : -1;
   function show() { previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setQuery(''); setSelected(''); setOpen(true); callbacks.current.onOpen?.(); }
   function choose(command: Command) {
     if (!activeRef.current || command.disabledReason) return;
+    const term = query.trim();
+    if (term && term.length <= 64) setRecentQueries(previous => [term, ...previous.filter(item => item !== term)].slice(0, 5));
     setOpen(false); callbacks.current.onChoose(command);
   }
   useEffect(() => { if (!active) setOpen(false); }, [active]);
@@ -76,7 +79,12 @@ export function CommandPalette({ commands, active = true, loading = false, notic
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); event.stopPropagation(); if (visible.length) setSelected(visible[(currentIndex + (event.key === 'ArrowDown' ? 1 : -1) + visible.length) % visible.length].id); }
           else if (event.key === 'Enter' && current) { event.preventDefault(); event.stopPropagation(); choose(current); }
         }} /></label>
-      <div className="command-palette-status" role="status">{notice || (loading ? '正在读取工具目录；已有内容可继续搜索' : `${matches.length} 个入口`)}{matches.length > visible.length && ' · 显示前60项，请输入关键词缩小范围'}</div>
+      {!query && recentQueries.length > 0 && <div className="palette-recent" role="group" aria-label="最近搜索">
+        {recentQueries.map(term => <button type="button" className="filter-chip" key={term} title={term}
+          onClick={() => { setQuery(term); setSelected(''); input.current?.focus(); }}><span>{term}</span></button>)}
+        <button type="button" className="text-button" aria-label="清空最近搜索" onClick={() => { setRecentQueries([]); input.current?.focus(); }}>清空</button>
+      </div>}
+      <div className="command-palette-status" role="status">{notice || (loading ? '正在读取工具目录；已有内容可继续搜索' : `${total} 个入口`)}{total > visible.length && ' · 显示前60项，请输入关键词缩小范围'}</div>
       <div className="command-palette-results" role="listbox" aria-label="快捷入口结果" id={listId}>
         {visible.map((command, index) => <div key={command.id} id={`${id}:option:${index}`} role="option" aria-selected={command.id === current?.id} aria-disabled={command.disabledReason ? true : undefined} className={`command-palette-option${command.id === current?.id ? ' selected' : ''}`} data-command-index={index} onPointerMove={() => setSelected(command.id)} onMouseDown={event => event.preventDefault()} onClick={() => choose(command)}><span className="command-palette-label">{command.label}</span><span className="command-palette-detail">{command.detail}</span>{command.disabledReason && <span className="command-palette-disabled-reason">{command.disabledReason}</span>}</div>)}
         {!visible.length && <p className="command-palette-empty">没有匹配的入口，请尝试资源名称、动作、别名、能力或设置名称。</p>}

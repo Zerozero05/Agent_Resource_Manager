@@ -425,3 +425,44 @@ test('StrictMode releases late subscriptions from the disposed effect after remo
   await act(async () => root.unmount());
   assert.deepEqual(pending.map(item => item.released), [1, 1, 1, 1]);
 });
+
+test('inventory responses keep their historical payload available for explicit inspection without pinning it in the list', async () => {
+  await setup();
+  for (const action of ['resource_list', 'resource_relations', 'resource_scenes', 'management_data', 'set_settings', 'assign_category', 'set_favorite']) {
+    const result = { resources: Array.from({ length: 1000 }, (_, i) => ({ name: String(i) })) };
+    response = task({ id: action, action, status: 'succeeded', resultAvailable: true, result });
+    await act(async () => { assert.equal((await current.inspect(action)).result, result); });
+    const listed = current.tasks.find((item: any) => item.id === action);
+    assert.equal(listed.resultAvailable, true);
+    assert(!('result' in listed));
+    await emit(task({ id: action, action, status: 'succeeded', resultExpired: true, resultAvailable: false }));
+    assert.equal(current.tasks.find((item: any) => item.id === action).resultAvailable, false);
+  }
+});
+
+test('late queued notifications do not regress active work or trigger a render', async () => {
+  await setup();
+  await emit(task({ status: 'running', stage: '正在处理' }));
+  const before = current.tasks;
+  await emit(task({ status: 'queued' }));
+  await emit(task({ id: 'already-hidden', hidden: true }));
+  assert.equal(before, current.tasks);
+  assert.equal(current.tasks[0].status, 'running');
+});
+
+test('list entries never pin top-level and nested state snapshots from refresh or client actions', async () => {
+  await setup();
+  const state = { skills: [{ name: 'thing' }], sources: [], connections: [] };
+  for (const [action, result] of Object.entries({
+    get_state: state, repair_client_connections: { snapshot: state, changed: 3 },
+    batch_external_dependencies: { stateSnapshot: state, items: [{ path: 'file.md' }] },
+  })) {
+    response = task({ id: action, action, status: 'succeeded', resultAvailable: true, result });
+    await act(async () => { assert.equal((await current.inspect(action)).result, result); });
+    assert.equal(current.tasks.find((item: any) => item.id === action).result, undefined);
+  }
+  const document = { snapshot: { skills: ['a', 'b'] }, content: 'keep this' };
+  response = task({ id: 'doc', action: 'document', status: 'succeeded', resultAvailable: true, result: document });
+  await act(async () => { await current.inspect('doc'); });
+  assert.equal(current.tasks.find((item: any) => item.id === 'doc').result, document);
+});

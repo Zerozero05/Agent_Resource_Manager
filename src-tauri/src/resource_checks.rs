@@ -462,9 +462,7 @@ fn run_due_with(
 ) -> Result<Value, String> {
     const BASIC_MODE_ERROR: &str = "基本模式不联网检查工具版本";
     m.ensure_live_maintenance_allowed(BASIC_MODE_ERROR)?;
-    let resources = m.resource_store(ResourceStore::List)?;
-    let records: Vec<ResourceRecord> =
-        serde_json::from_value(resources["resources"].clone()).map_err(|_| "工具目录格式无效")?;
+    let records = m.catalog_records()?;
     let stored = m.resource_check_store(StoreRequest::List)?;
     let summaries: Vec<CheckRecord> =
         serde_json::from_value(stored["checks"].clone()).map_err(|_| "版本检查记录格式无效")?;

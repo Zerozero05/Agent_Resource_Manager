@@ -2602,7 +2602,7 @@ pub(crate) fn register_draft(m: &mut Manager, mut draft: Value) -> Result<(Strin
 }
 
 pub(crate) fn guard_skill_record_removal(m: &Manager, id: &str) -> Result<(), String> {
-    let relations = m.relation_store(crate::resource_relations::StoreRequest::List {
+    let relations = m.relation_store(crate::resource_relations::StoreRequest::Inspect {
         endpoint: crate::resource_relations::Endpoint {
             kind: "skill".into(),
             id: id.into(),

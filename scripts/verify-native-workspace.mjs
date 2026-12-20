@@ -141,7 +141,7 @@ try {
   report.currentStep = 'launch-native-workbench';
   app = await NativeUiaSession.launch({ executable, sha256: info.executableSha256, dataDir: fixture.dataset.dataDir, reportPath: join(fixture.dataset.root, 'native-driver.json'), accessibilityInput: true, workbenchOnlyReadiness: true }); report.native = app.identity;
   report.currentStep = 'enter-skills-through-main-navigation';
-  await invoke(app, 'Skills', '主要导航');
+  await invoke(app, '技能库', '主要导航');
   report.currentStep = 'find-original-skill';
   await wait(() => app.call('state', { name: '搜索 Skill' }), rows => list(rows).filter(row => row.type === 'ControlType.Edit' && row.enabled && !row.offscreen).length === 1, 'loaded Skills search input');
   await app.call('search', { index: 0 });

@@ -140,8 +140,7 @@ fn dispatch_request(m: &mut Manager, request: &Value) -> Result<Value, String> {
     if let Some(value) = resource_runtime::handle(m, request)? {
         return Ok(value);
     }
-    if let Some(mut value) = resources::handle(m, request)? {
-        resource_scenes::decorate(m, request, &mut value)?;
+    if let Some(value) = resources::handle(m, request)? {
         return Ok(value);
     }
     if let Some(value) = local_roots::handle(m, request)? {
@@ -201,11 +200,33 @@ fn dispatch_request(m: &mut Manager, request: &Value) -> Result<Value, String> {
                     settings[name] = json!(number);
                 }
             }
-            if let Some(value) = request["settings"].get("sidebarCollapsed") {
-                if !value.is_boolean() {
-                    return Err("sidebarCollapsed must be true or false".into());
+            configuration::validate_navigation(&request["settings"])?;
+            for key in ["sidebarCollapsed", "categoryPanelCollapsed", "sidebarItems"] {
+                if let Some(value) = request["settings"].get(key) {
+                    settings[key] = value.clone();
                 }
-                settings["sidebarCollapsed"] = value.clone();
+            }
+            // Pins refer to IDs in this library only. Never transfer them as global preferences.
+            if let Some(value) = request["settings"].get("pinnedEntries") {
+                let ids = value.as_array().ok_or("置顶列表格式无效")?;
+                let mut seen = std::collections::HashSet::new();
+                if ids.len() > 24 {
+                    return Err("最多可置顶 24 项".into());
+                }
+                for id in ids {
+                    let key = id.as_str().ok_or("无效的置顶项目")?;
+                    if !seen.insert(key)
+                        || !key.split_once(':').is_some_and(|(kind, id)| {
+                            matches!(kind, "skill" | "tool" | "category")
+                                && !id.trim().is_empty()
+                                && id.len() <= 512
+                                && !id.chars().any(char::is_control)
+                        })
+                    {
+                        return Err("无效或重复的置顶项目".into());
+                    }
+                }
+                settings["pinnedEntries"] = value.clone();
             }
             settings["checkIntervalMinutes"] = json!(30);
             let previous = std::mem::replace(&mut m.state.settings, settings);
@@ -568,6 +589,39 @@ mod settings_tests {
             json!({"keep": [1,2,3]})
         );
         assert_eq!(restored.state.settings["uiZoom"], saved["uiZoom"]);
+    }
+
+    #[test]
+    fn navigation_settings_keep_access_and_reject_incomplete_updates() {
+        let parent = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join("work/settings-tests");
+        std::fs::create_dir_all(&parent).unwrap();
+        let fixture = tempfile::tempdir_in(parent).unwrap();
+        let mut m = Manager::new(fixture.path().to_path_buf()).unwrap();
+        let order = json!(["tools", "changes", "skills", "clients"]);
+        let pins = json!(["skill:a", "tool:a", "category:b"]);
+        dispatch(&mut m,&json!({"action":"set_settings","settings":{"sidebarItems":order,"pinnedEntries":pins,"categoryPanelCollapsed":true}})).unwrap();
+        let before = m.state.settings.clone();
+        for patch in [
+            json!({"sidebarItems":["skills","tools"]}),
+            json!({"sidebarItems":["skills","tools","changes","settings"]}),
+            json!({"sidebarItems":["changes","tools","skills","changes"]}),
+            json!({"categoryPanelCollapsed":"false"}),
+            json!({"pinnedEntries":["tool:a","tool:a"]}),
+            json!({"pinnedEntries":["skill:a","bad"]}),
+            json!({"pinnedEntries":["category:"]}),
+            json!({"pinnedEntries":(0..25).map(|n|format!("skill:{n}")).collect::<Vec<_>>()}),
+        ] {
+            assert!(dispatch(&mut m, &json!({"action":"set_settings","settings":patch})).is_err());
+            assert_eq!(m.state.settings, before);
+        }
+        drop(m);
+        let restored = Manager::new(fixture.path().to_path_buf()).unwrap();
+        assert_eq!(restored.state.settings["sidebarItems"], order);
+        assert_eq!(restored.state.settings["pinnedEntries"], pins);
+        assert_eq!(restored.state.settings["categoryPanelCollapsed"], true);
     }
 
     #[test]

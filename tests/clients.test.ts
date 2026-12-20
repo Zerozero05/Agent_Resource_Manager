@@ -141,3 +141,12 @@ test('actual client header keeps switching and search together while entry infor
   assert(!header.includes(' open=""'), 'Entry information does not expand into a permanent header row');
   assert(!html.includes('client-root-note'), 'The former standalone entry-description row is removed');
 });
+
+test('personal aliases, raw names and either slash direction resolve the same connection', () => {
+  const named = { ...skills[0], name: 'original-tool', alias: '自定义工具' };
+  for (const query of ['自定义工具', 'original-tool', '工具一', 'D:/SKILLS/one', 'd:\\skills\\one']) {
+    assert.deepEqual(clientConnectChoices([named], [], 'codex', query), [named]);
+    assert.deepEqual(clientConnectionRows([named], [connection()], 'codex', query, false), [connection()]);
+  }
+  assert.deepEqual(clientConnectChoices([named], [connection({ health: 'missing' }), connection()], 'codex'), []);
+});

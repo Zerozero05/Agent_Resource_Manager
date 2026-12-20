@@ -39,13 +39,44 @@ export function resourceInvocationAvailable(resource: Resource): boolean {
   return resource.enabled && resource.sceneEligible !== false && resource.effectiveEnabled !== false;
 }
 
+export function resourceState(resource: Resource) {
+  const problem = resource.capabilities.find(capability => ['failed', 'unavailable', 'needs_login'].includes(capability.status));
+  const attention = resource.enabled && !!problem;
+  const problemDetail = problem && (problem.reason || `${problem.label}${problem.status === 'needs_login' ? '需要登录' : '需要核对'}`);
+  if (!resource.enabled) return { label: '已停用', entry: '管理入口已停用', tone: 'off', detail: '已停用', attention };
+  if (!resourceInvocationAvailable(resource)) {
+    const detail = [resource.sceneReason || '当前场景未包含此工具', problemDetail].filter(Boolean).join(' · ');
+    return { label: '场景未启用', entry: '场景未启用', tone: attention ? 'warning' : 'off', detail, attention };
+  }
+  if (problem) return {
+    label: '能力需处理', entry: problem.status === 'needs_login' ? '需要登录' : '能力需处理', tone: 'warning',
+    detail: problemDetail!, attention,
+  };
+  return { label: '已登记', entry: '管理入口已启用', tone: 'ready', detail: '已登记', attention };
+}
+
+// Only index tools that are searched. Each catalogue snapshot owns its cache.
+export function createResourceSearch(resources: readonly Resource[]) {
+  const texts = new Map<Resource, string>();
+  return (query: string, kind: string) => {
+    const terms = query.normalize('NFKC').replaceAll('\\', '/').toLocaleLowerCase().match(/\S+/g);
+    return resources.filter(resource => {
+      if (kind && resource.kind !== kind) return false;
+      if (!terms) return true;
+      let text = texts.get(resource);
+      if (text === undefined) {
+        text = [resource.name, resource.alias, resource.notes, resource.repository, resource.rootPath, resource.version,
+          resourceKinds[resource.kind], ...resource.actions.map(action => action.label), ...resource.capabilities.map(capability => capability.label)]
+          .filter(Boolean).join(' ').normalize('NFKC').replaceAll('\\', '/').toLocaleLowerCase();
+        texts.set(resource, text);
+      }
+      return terms.every(term => text.includes(term));
+    });
+  };
+}
+
 export function queryResources(resources: readonly Resource[], query: string, kind: string): Resource[] {
-  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  return resources.filter(resource => {
-    if (kind && resource.kind !== kind) return false;
-    const text = [resource.name, resource.alias, resource.notes, resource.repository, resource.rootPath, resourceKinds[resource.kind], ...resource.actions.map(action => action.label), ...resource.capabilities.map(capability => capability.label)].filter(Boolean).join(' ').toLocaleLowerCase();
-    return terms.every(term => text.includes(term));
-  });
+  return createResourceSearch(resources)(query, kind);
 }
 
 // Refreshing metadata does not move the user's current row underneath the pointer.

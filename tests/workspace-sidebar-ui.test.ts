@@ -122,13 +122,16 @@ test('settings restored on initial mount keep legacy anchors, drafts and narrow 
   assert.equal(document.activeElement, toggle);
   assert.equal(scroll.scrollTop, 320);
   await click(toggle);
-  assert.deepEqual(Array.from(nav.querySelectorAll('[role="group"]'), group => group.getAttribute('aria-label')), ['应用', '运行与连接', '数据与排查']);
+  assert.deepEqual(Array.from(nav.querySelectorAll('[role="group"]'), group => group.getAttribute('aria-label')), ['常规', '外观', '资源管理', '网络与 GitHub', '高级']);
   assert.equal(button('常规').getAttribute('aria-current'), 'page');
   assert.equal(github.querySelector('h2:not([data-settings-fallback])'), null);
   const anchor = outlineId('home:settings', '使用偏好', 0, 'settings:general');
   assert.equal(general.querySelector('h2')?.id, anchor);
   const draft = general.querySelector('input')!;
   draft.value = '未保存路径';
+  assert.equal(button('网络与 GitHub').getAttribute('aria-expanded'), 'false');
+  await click(button('网络与 GitHub'));
+  assert.equal(button('网络与 GitHub').getAttribute('aria-expanded'), 'true');
   await click(button('GitHub'));
   assert.equal(toggle.getAttribute('aria-label'), '设置分类：GitHub');
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');

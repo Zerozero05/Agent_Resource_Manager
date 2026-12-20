@@ -29,6 +29,34 @@ pub struct State {
 }
 
 impl State {
+    // These fields already contain JSON. Cloning them directly avoids running
+    // Serde on every file and nested baseline for each UI read. Destructure
+    // exhaustively so adding a State field also requires updating the view.
+    fn snapshot_fields(&self) -> Value {
+        let Self {
+            skills,
+            sources,
+            connections,
+            settings,
+            local_roots,
+            ignored_local_paths,
+            check_mode,
+            check_generation,
+            check_summary,
+        } = self;
+        let mut value = json!({
+            "ignoredLocalPaths": ignored_local_paths,
+            "checkMode": check_mode, "checkGeneration": check_generation,
+        });
+        value["skills"] = Value::Array(skills.clone());
+        value["sources"] = Value::Array(sources.clone());
+        value["connections"] = Value::Array(connections.clone());
+        value["settings"] = settings.clone();
+        value["localRoots"] = Value::Array(local_roots.clone());
+        value["checkSummary"] = check_summary.clone();
+        value
+    }
+
     fn worker_read_state() -> Self {
         Self {
             skills: Vec::new(),
@@ -283,7 +311,7 @@ impl Manager {
         if let Some(runtime) = &self.runtime {
             return runtime.snapshot();
         }
-        let mut v = serde_json::to_value(&self.state).expect("serializable state");
+        let mut v = self.state.snapshot_fields();
         v["dataDir"] = json!(self.data_dir.to_string_lossy());
         v["storage"] = self.storage.snapshot().unwrap_or(Value::Null);
         v["managementUndo"] = json!({"available":!self.management_undo.is_empty(),"label":self.management_undo.last().and_then(|entry|entry["label"].as_str()),"entryId":self.management_undo.last().and_then(|entry|entry["id"].as_str())});
@@ -300,11 +328,7 @@ impl Manager {
                     v["activeSceneId"] = json!(context.active_scene_id);
                     if let Some(skills) = v["skills"].as_array_mut() {
                         for skill in skills {
-                            let endpoint = crate::resource_relations::Endpoint {
-                                kind: "skill".into(),
-                                id: skill["id"].as_str().unwrap_or_default().into(),
-                            };
-                            context.annotate(&endpoint, true, true, skill);
+                            context.annotate_skill(skill);
                         }
                     }
                 }
@@ -399,19 +423,10 @@ impl Manager {
                     .filter_map(Value::as_str)
                     .collect()
             };
-            for id in ids {
-                let eligibility =
-                    self.scene_store(crate::resource_scenes::StoreRequest::Eligibility(
-                        crate::resource_relations::Endpoint {
-                            kind: "skill".into(),
-                            id: id.into(),
-                        },
-                    ))?;
-                if eligibility["sceneEligible"] != true {
-                    return Err(
-                        "当前场景未包含所选 Skill，不能建立新的客户端连接；已有入口保持".into(),
-                    );
-                }
+            if !ids.is_empty() {
+                self.scene_store(crate::resource_scenes::StoreRequest::CheckSkills(
+                    ids.into_iter().map(String::from).collect(),
+                ))?;
             }
         }
         Ok(())
@@ -494,11 +509,11 @@ impl Manager {
         let resources = if matches!(
             &request,
             crate::resource_scenes::StoreRequest::Eligibility(_)
+                | crate::resource_scenes::StoreRequest::CheckSkills(_)
         ) {
             vec![]
         } else {
-            let listed = self.resource_store(crate::resources::StoreRequest::List)?;
-            serde_json::from_value(listed["resources"].clone()).map_err(|e| e.to_string())?
+            self.catalog_records()?
         };
         let revision = if writes {
             self.revision
@@ -536,9 +551,7 @@ impl Manager {
         if self.basic_mode && request.writes() {
             return Err("基本模式不修改资源依赖关系".into());
         }
-        let listed = self.resource_store(crate::resources::StoreRequest::List)?;
-        let resources: Vec<crate::resources::ResourceRecord> =
-            serde_json::from_value(listed["resources"].clone()).map_err(|e| e.to_string())?;
+        let resources = self.catalog_records()?;
         let revision = if request.writes() {
             self.revision
                 .load(Ordering::Relaxed)
@@ -648,6 +661,26 @@ impl Manager {
         }
         Ok(result)
     }
+    // Live readers already hold the manager connection. Avoid a full JSON round trip.
+    // Workers must still go through the single writer, including in basic mode.
+    pub(crate) fn catalog_records(&self) -> Result<Vec<crate::resources::ResourceRecord>, String> {
+        if let Some(runtime) = &self.runtime {
+            let mut listed = runtime.resource_store(crate::resources::StoreRequest::List)?;
+            let rows = listed
+                .get_mut("resources")
+                .ok_or("工具目录格式无效")?
+                .take();
+            return serde_json::from_value(rows).map_err(|e| e.to_string());
+        }
+        let db = self
+            .db
+            .as_ref()
+            .ok_or("Task worker cannot write a database")?;
+        if self.basic_mode && !self.resource_catalog_available {
+            return Ok(Vec::new());
+        }
+        crate::resources::read_catalog(db)
+    }
     pub(crate) fn resource_store(
         &self,
         request: crate::resources::StoreRequest,
@@ -662,7 +695,8 @@ impl Manager {
             }
             if self.db.is_some() && !self.resource_catalog_available {
                 return match request {
-                    crate::resources::StoreRequest::List => Ok(
+                    crate::resources::StoreRequest::List
+                    | crate::resources::StoreRequest::ListForDisplay => Ok(
                         json!({"resources":[],"unavailableReason":"当前数据库没有工具目录；基本模式未创建新表"}),
                     ),
                     _ => Err("当前数据库没有工具目录；基本模式未创建新表".into()),
@@ -885,39 +919,12 @@ impl Manager {
         if eligibility["sceneEligible"] != true {
             return Err("当前场景未包含此资源，不能开始新调用".into());
         }
-        let mut visited = BTreeSet::new();
-        let mut pending = vec![crate::resource_relations::Endpoint {
-            kind: "tool".into(),
-            id: record.id.clone(),
-        }];
-        let mut dependencies = BTreeSet::new();
-        while let Some(endpoint) = pending.pop() {
-            if !visited.insert(endpoint.clone()) {
-                continue;
-            }
-            let relationships =
-                self.relation_store(crate::resource_relations::StoreRequest::List { endpoint })?;
-            for edge in relationships["dependencies"]
-                .as_array()
-                .into_iter()
-                .flatten()
-            {
-                let dependency = &edge["dependency"];
-                let endpoint = crate::resource_relations::Endpoint {
-                    kind: dependency["kind"]
-                        .as_str()
-                        .ok_or("依赖端点类型缺失")?
-                        .into(),
-                    id: dependency["id"].as_str().ok_or("依赖端点标识缺失")?.into(),
-                };
-                if endpoint.kind == "tool" && endpoint.id != record.id {
-                    dependencies.insert(endpoint.id.clone());
-                }
-                pending.push(endpoint);
-            }
-        }
-        self.resource_runtime
-            .spawn_prepared(prepared, dependencies.into_iter().collect())
+        let dependencies =
+            self.relation_store(crate::resource_relations::StoreRequest::ToolDependencies {
+                id: record.id,
+            })?;
+        let dependencies = serde_json::from_value(dependencies).map_err(|e| e.to_string())?;
+        self.resource_runtime.spawn_prepared(prepared, dependencies)
     }
     pub fn save(&self) -> Result<(), String> {
         if self.basic_mode {
@@ -1272,6 +1279,7 @@ mod tests {
         manager.state.check_generation = 5;
         manager.state.check_summary = json!({"newLocal":0,"changed":true});
         let mut expected = serde_json::to_value(&manager.state).unwrap();
+        assert_eq!(manager.state.snapshot_fields(), expected);
         expected["stateRevision"] = json!(old_revision + 1);
         manager.save().unwrap();
         let (version, payload): (u64, String) = database

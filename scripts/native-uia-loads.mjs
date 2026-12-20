@@ -1,3 +1,4 @@
+import { revealToolSetup } from './native-uia-client.mjs';
 import { lstat, readFile, stat } from 'node:fs/promises';
 import { join, relative, resolve, isAbsolute } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -38,7 +39,7 @@ export async function waitNativeTask(app, taskId, timeoutMs = 120000) {
   return value.task;
 }
 async function goTools(app) { await app.call('invokeName', { name: '工具', scope: '主要导航' }); await waitRead(() => app.call('fields'), value => array(value).some(item => item.name === '搜索工具')); }
-async function goSkills(app) { await app.call('invokeName', { name: 'Skills', scope: '主要导航' }); await waitRead(() => app.call('fields'), value => array(value).some(item => item.name === '搜索 Skill' && !item.offscreen)); }
+async function goSkills(app) { await app.call('invokeName', { name: '技能库', scope: '主要导航' }); await waitRead(() => app.call('fields'), value => array(value).some(item => item.name === '搜索 Skill' && !item.offscreen)); }
 
 /** Uses the real local update form and its explicit confirmation. The ZIP has
  * generated text only; the current root and content must remain unchanged. */
@@ -67,7 +68,7 @@ export async function beginUiaNativeStage(app, dataset, fixturePath, seed) {
     if (existing) throw new Error('The sampled native update candidate path has already been used.');
   }
   await goTools(app); await app.call('setField', { name: '搜索工具', value: toolName });
-  await invoke(app, toolName); await invoke(app, '更新运行版本');
+  await invoke(app, toolName); await invoke(app, '维护', '工具详情分区'); await invoke(app, '更新运行版本');
   await setField(app, '候选版本 ZIP', fixture.nextArchive.path);
   await waitNativeTask(app, (await actionTask(app, '读取文件清单', 'resource_package_inspect')).id);
   await app.call('setField', { name: '固定版本', value: 'v2', scope: `更新 ${toolName}` });
@@ -119,7 +120,7 @@ export async function beginUiaNativeDownload(app, dataset, specification) {
   const { repository, tag, releaseId, assetId, assetName, assetBytes, directory, bytesPerSecond = 16384 } = specification;
   if (!within(directory, 'D:\\03_github_projects\\Agent_Management\\Agent_Resource_Manager\\validation\\resources') || !Number.isSafeInteger(bytesPerSecond) || bytesPerSecond <= 0 || typeof repository !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) throw new Error('Download load must use the approved resource tree and explicit official repository/rate.');
   if (!(await stat(directory)).isDirectory() || resolve(app.identity.dataDirectory).toLowerCase() !== resolve(dataset.dataDir).toLowerCase()) throw new Error('Native download load scope does not match the exact isolated dataset.');
-  await goTools(app); await invoke(app, '安装发行包'); await invoke(app, 'GitHub 发行版', '发行包来源');
+  await invoke(app, '工具', '主要导航'); await revealToolSetup(app); await invoke(app, '安装发行包'); await invoke(app, 'GitHub 发行版', '发行包来源');
   await setField(app, 'GitHub 仓库或发行链接', `https://github.com/${repository}`); await setField(app, '固定版本（可选）', tag);
   const query = await waitNativeTask(app, (await actionTask(app, '查询发行版本', 'resource_github_releases')).id);
   const release = query.result?.releases?.find(value => value.id === releaseId && value.tag === tag), asset = release?.assets?.find(value => value.id === assetId && value.name === assetName && value.size === assetBytes);
@@ -151,7 +152,7 @@ export async function resumeUiaNativeDownload(app, dataset, specification, inter
     || !(interrupted.bytes > 0 && interrupted.bytes < specification.assetBytes)
     || !Number.isSafeInteger(specification.bytesPerSecond) || specification.bytesPerSecond <= 0
     || !/^[a-f0-9]{64}$/.test(interrupted.sha256 || '')) throw new Error('Restart continuation requires the exact isolated dataset and saved nonempty partial.');
-  await goTools(app); await invoke(app, '安装发行包'); await invoke(app, 'GitHub 发行版', '发行包来源');
+  await invoke(app, '工具', '主要导航'); await revealToolSetup(app); await invoke(app, '安装发行包'); await invoke(app, 'GitHub 发行版', '发行包来源');
   const page = (await waitNativeTask(app, (await actionTask(app, '继续已有下载', 'resource_downloads')).id)).result;
   const record = page?.downloads?.find(value => value.id === interrupted.downloadId);
   if (page?.total !== 1 || page.downloads.length !== 1 || !record || record.status !== 'interrupted'

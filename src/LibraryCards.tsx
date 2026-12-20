@@ -1,6 +1,6 @@
 import { useMemo, useRef, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { GripVertical, Star } from 'lucide-react';
-import { cardNavigationIndex, displayStatus, statusExplanation, type LibraryItem } from './library';
+import { cardNavigationIndex, changeReason, needsAttention, reviewStatus, statusExplanation, type LibraryItem } from './library';
 import { categoryColors, type Category } from './categories';
 import { CategoryChip } from './CategoryColor';
 import './library-cards.css';
@@ -37,14 +37,14 @@ export function LibraryCards<T extends LibraryCardItem>({ items, selectedIds, ca
     if (next !== null) { event.preventDefault(); event.stopPropagation(); if (event.shiftKey && !disabled) onChoose(items[next].id, true, true); nodes[next]?.focus({ preventScroll: true }); nodes[next]?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   };
   return <div className="library-card-grid" ref={root} role="group" aria-label="Skill 卡片列表" onKeyDown={keys}>{items.map(skill => {
-    const chosen = selected.has(skill.id), name = skill.alias || skill.displayName || skill.name, status = displayStatus(skill);
+    const chosen = selected.has(skill.id), name = skill.alias || skill.displayName || skill.name, status = reviewStatus(skill);
     const category = categories.find(item => item.id === skill.categoryId), clients = renderClients?.(skill);
     return <article key={skill.id} className={`library-card ${chosen ? 'is-selected' : ''}`} data-skill-id={skill.id} data-category-color={category ? colors.get(category.id) : undefined} tabIndex={0} draggable={!disabled && chosen} onDragStart={event => { if ((event.target as Element).closest('button,input,a,select,textarea')) { event.preventDefault(); return; } onDragStart(event, skill); }} onDragEnd={onDragEnd} aria-label={`${name}，${status.label}${chosen ? '，已选择' : ''}`}>
       <div className="library-card-header">
         <button type="button" className="library-card-name" onClick={() => onOpenSkill(skill)} title={`查看 ${name}${name !== skill.name ? ` · ${skill.name}` : ''}`}><strong>{name}</strong></button>
         <button type="button" className={`library-card-favorite icon-button ${skill.favorite ? 'active' : ''}`} aria-label={`${skill.favorite ? '取消收藏' : '收藏'} ${name}`} aria-pressed={!!skill.favorite} title={skill.favorite ? '取消收藏' : '收藏'} disabled={disabled} onClick={() => onToggleFavorite(skill)}><Star size={17} fill={skill.favorite ? 'currentColor' : 'none'} /></button>
       </div>
-      <div className="library-card-labels">{showCategory && <CategoryChip category={category} color={category ? colors.get(category.id) : undefined} />}<span className={`library-card-status ${status.tone}`} title={statusExplanation(skill)}>{status.label}</span></div>
+      <div className="library-card-labels">{showCategory && <CategoryChip category={category} color={category ? colors.get(category.id) : undefined} />}<span className={`library-card-status ${status.tone}`} title={needsAttention(skill) ? `${changeReason(skill)}\n${statusExplanation(skill)}` : statusExplanation(skill)}>{status.label}</span></div>
       {skill.description && <p className="library-card-description" title={skill.description}>{skill.description}</p>}
       <div className="library-card-footer">
         <div className="library-card-source">{renderSource ? renderSource(skill) : <span title={skill.localPath || skill.repo || undefined}>{skill.repo || (skill.localPath ? '本地 Skill' : '')}</span>}</div>

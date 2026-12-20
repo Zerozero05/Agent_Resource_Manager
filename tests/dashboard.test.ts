@@ -128,7 +128,11 @@ test('empty-state registration observes read-only and pending-operation protecti
 });
 
 test('overview uses one reading order at every width and keeps the source management entry', async () => {
-  await render(props());
+  const value = props();
+  const update = await render(value);
+  assert.deepEqual([...host.querySelectorAll('.dashboard-columns > section')].map(section => section.getAttribute('aria-label')), ['需要处理', 'GitHub 来源状态']);
+  await update({ ...value, skills: [{ id: 'a', name: 'a', favorite: true, categoryId: 'research' }],
+    tasks: ['running','succeeded'].map(status => ({ id: status, status, hidden: false, action: 'synthetic', label: status, origin: {}, createdAt: '2026-11-01T10:00:00Z' })) } as ReturnType<typeof props>);
   const sections = [...host.querySelectorAll('.dashboard-columns > section')];
   assert.deepEqual(sections.map(section => section.getAttribute('aria-label')), [
     '需要处理', '收藏资源', '任务进度', 'GitHub 来源状态', '近期操作', 'Skill 分类分布',

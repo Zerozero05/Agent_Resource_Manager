@@ -17,6 +17,21 @@ export type ScreenPoint = { screenX: number; screenY: number };
 export type OutlineEntry = { id: string; label: string; level: number };
 export type PaneTaskBadge = { status: 'running' | 'queued' | 'succeeded' | 'partial' | 'failed' | 'cancelled' | 'interrupted'; label?: string; count?: number };
 
+/** Tasks arrive newest first. Keep the newest active task, or the newest completion when idle. */
+export function paneTaskBadges(tasks: readonly { origin: { paneId?: string }; status: string; label: string }[]) {
+  const badges = new Map<string, PaneTaskBadge>();
+  for (const task of tasks) {
+    const id = task.origin.paneId;
+    if (!id) continue;
+    const previous = badges.get(id);
+    const active = task.status === 'queued' || task.status === 'running';
+    if (previous && !active) continue;
+    if (previous?.count) previous.count++;
+    else badges.set(id, { status: task.status as PaneTaskBadge['status'], label: task.label, count: active ? 1 : 0 });
+  }
+  return badges;
+}
+
 const text = (value: unknown, max = 200): string | undefined => typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined;
 const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const transientKinds = new Set<PaneKind>(['operation', 'runtime', 'export', 'preview', 'receipts', 'audit', 'associate', 'local', 'github']);

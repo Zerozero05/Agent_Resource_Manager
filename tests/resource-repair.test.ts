@@ -183,6 +183,7 @@ test('repair stays in details rather than list rows and applies exactly once wit
   assert.equal(button('修复缺失文件'), undefined);
   await click(host.querySelector('.resource-name-button')!);
   assert.equal(host.querySelector('.resource-row .resource-repair'), null);
+  await click(button('维护'));
   await click(button('修复缺失文件')); await submit();
   const apply = button('确认补齐这些文件'); await act(async () => { apply.click(); apply.click(); });
   assert.equal(props.calls.filter(call => call.command === 'apply_resource_repair').length, 1);

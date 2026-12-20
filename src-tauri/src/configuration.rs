@@ -28,6 +28,8 @@ const SETTINGS: &[&str] = &[
     "librarySort",
     "sidebarWidth",
     "sidebarCollapsed",
+    "categoryPanelCollapsed",
+    "sidebarItems",
     "maintenance",
     "network",
 ];
@@ -210,8 +212,38 @@ fn repo(value: &Value, field: &str) -> Result<(), String> {
     crate::resources::repository(&json!({"repository":url}))?;
     Ok(())
 }
+pub(crate) fn validate_navigation(value: &Value) -> Result<(), String> {
+    for key in ["sidebarCollapsed", "categoryPanelCollapsed"] {
+        if value.get(key).is_some_and(|v| !v.is_boolean()) {
+            return Err(format!("{key} must be true or false"));
+        }
+    }
+    if let Some(order) = value.get("sidebarItems") {
+        let order = order.as_array().ok_or("无效的侧栏顺序")?;
+        let mut seen = std::collections::HashSet::new();
+        for item in order {
+            let key = item.as_str().ok_or("无效的侧栏项目")?;
+            if !matches!(
+                key,
+                "dashboard" | "resources" | "skills" | "tools" | "changes" | "clients"
+            ) || !seen.insert(key)
+            {
+                return Err("无效或重复的侧栏项目".into());
+            }
+        }
+        if !["skills", "tools", "changes"]
+            .iter()
+            .all(|key| seen.contains(key))
+        {
+            return Err("侧栏须保留技能库、工具和变化".into());
+        }
+    }
+    Ok(())
+}
+
 fn settings(value: &Value) -> Result<(), String> {
     fields(value, SETTINGS)?;
+    validate_navigation(value)?;
     for (key, allowed) in [
         ("uiTheme", &["light", "dark", "eye"][..]),
         ("libraryMode", &["list", "details", "cards"][..]),
@@ -244,12 +276,6 @@ fn settings(value: &Value) -> Result<(), String> {
         .is_some_and(|v| !matches!(v.as_u64(), Some(20 | 50 | 100)))
     {
         return Err("配置分页大小无效".into());
-    }
-    if value
-        .get("sidebarCollapsed")
-        .is_some_and(|v| !v.is_boolean())
-    {
-        return Err("侧栏设置无效".into());
     }
     text(value, "editorPath", 32767, false)?;
     if value.get("maintenance").is_some()

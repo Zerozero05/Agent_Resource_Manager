@@ -1,1 +1,13 @@
 .scene-content,.scene-editor{display:flex;flex-direction:column;gap:12px;min-width:0}.scene-content{padding:16px 20px}.scene-content p{margin:0;overflow-wrap:anywhere}.scene-actions{display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px}.scene-actions label,.scene-editor>label{display:flex;flex-direction:column;gap:6px;min-width:0}.scene-actions select{min-width:180px;max-width:100%}.scene-actions button{min-height:34px}.scene-editor{border-top:1px solid var(--line);padding-top:12px}.scene-editor input[type=text],.scene-editor>label input{width:100%;min-width:0}.scene-choices,.scene-members{max-height:280px;overflow:auto;margin:0;padding:0;list-style:none}.scene-choices label{display:flex;align-items:flex-start;gap:8px;padding:7px 0}.scene-choices input{flex:0 0 auto;margin-top:4px}.scene-choices span,.scene-members li{overflow-wrap:anywhere}.scene-members li{padding:5px 0}.scene-content .helper-note .text-button{margin-left:8px}
+.scene-lookup, .scene-lookup label, .scene-pages { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; min-width: 0; }
+.scene-lookup { color: var(--text-secondary); font-size: .875rem; font-variant-numeric: tabular-nums; }
+.scene-lookup > input { flex: 1 1 13rem; min-width: min(100%, 11rem); }
+.scene-lookup label { gap: 7px; min-height: 36px; color: var(--text); cursor: pointer; }
+.scene-pages { margin-inline-start: auto; }
+.scene-pages .text-button { min-height: 34px; }
+.scene-choices, .scene-members { overscroll-behavior: contain; scrollbar-gutter: stable; }
+.scene-choices li + li, .scene-members li + li { border-top: 1px solid var(--line); }
+.scene-choices label { padding: 9px 6px; border-radius: 7px; cursor: pointer; }
+.scene-choices label:hover, .scene-choices label:focus-within { background: var(--hover); }
+.scene-choices input { margin-inline: 1px 3px; }
+.scene-content .scene-remove:not(:disabled) { color: var(--bad); }

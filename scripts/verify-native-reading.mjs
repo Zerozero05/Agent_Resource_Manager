@@ -175,7 +175,7 @@ let app;
 try {
   report.currentStep = 'launch-native-workbench';
   app = await NativeUiaSession.launch({ executable, sha256: info.executableSha256, dataDir: fixture.dataDir, reportPath: join(fixture.root, 'native-driver.json'), accessibilityInput: true, workbenchOnlyReadiness: true }); report.native = app.identity;
-  await invoke(app, 'Skills', '主要导航');
+  await invoke(app, '技能库', '主要导航');
   await wait(() => app.call('state', { name: '搜索 Skill' }), rows => list(rows).some(row => row.type === 'ControlType.Edit' && !row.offscreen), 'Skills search');
   await app.call('search', { index: 0 }); await app.call('openDocument', { index: 0 });
   const workspace = await wait(() => stored(fixture).workspace, value => value?.windows?.find(item => item.label === 'main')?.panes?.some(pane => pane.kind === 'detail' && pane.skillId === 'perf-skill-0000'), 'actual reading detail pane');

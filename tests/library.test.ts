@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { filterLibraryDomain, queryLibrary, paginateLibrary, needsAttention, libraryCounts, githubFolderUrl, displayStatus, statusExplanation, comparisonScope, selectionForDrag, rangeSelection, libraryStatusOptions, statusFilterLabel, LIBRARY_STATUS_GROUPS, type LibraryItem } from '../src/library.ts';
-import { libraryMode, cardNavigationIndex, createLibrarySearch, libraryNavigationCounts } from '../src/library.ts';
+import { libraryMode, filterLibraryStatus, cardNavigationIndex, createLibrarySearch, libraryNavigationCounts } from '../src/library.ts';
 import type { RuntimeIssue } from '../src/runtime.ts';
 
 test('navigation totals match category filters and stop at the first actionable issue across 1000 skills', () => {
@@ -394,4 +394,24 @@ test('unknown baselines with historical evidence never claim that installation r
   assert(explanation.includes('历史安装提交：已记录'));
   assert(!explanation.includes('尚无安装基准'));
   assert(explanation.includes('不据此判断哪侧较新'));
+});
+
+test('reusing the sorted search index preserves result order and all active filters after each keystroke', () => {
+  const items = collection.slice(0, 129).map((skill, i) => ({
+    ...skill, categoryId: i % 3 ? 'a' : 'b', favorite: i % 2 === 0, sourceId: i % 4 ? 's' : null,
+    status: i % 4 ? 'local_modified' : 'local_only', lastChecked: i % 5 ? '2026-02-03' : '2026-02-06',
+  }));
+  for (const sort of ['name', 'status', 'checked'] as const) {
+    const index = createLibrarySearch(queryLibrary(items, { sort }));
+    for (const query of ['', 'skill-1', 'syn', 'Skill-4', '找不到']) {
+      for (const filters of [
+        { sourceFilter: 'linked', statusFilter: 'attention', categoryFilter: 'a' },
+        { sourceFilter: 'all', statusFilter: 'all', categoryFilter: 'favorites' },
+        { sourceFilter: 'local', statusFilter: 'local_only', categoryFilter: 'all' },
+      ] as const) {
+        const actual = filterLibraryStatus(index({ query, categoryFilter: filters.categoryFilter, sourceFilter: filters.sourceFilter }), filters.statusFilter);
+        assert.deepEqual(actual, queryLibrary(items, { ...filters, sort, query }));
+      }
+    }
+  }
 });

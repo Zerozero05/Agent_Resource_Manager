@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from 'node:fs/
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { NativeUiaSession } from './native-uia-client.mjs';
+import { NativeUiaSession, revealToolSetup } from './native-uia-client.mjs';
 import { createPerformanceFixture, FIXTURE_FORMAT } from './performance-fixture.mjs';
 import { ownedForeground } from './performance-policy.mjs';
 
@@ -223,7 +223,7 @@ try {
   client = await bindCdp(); await save();
   await app.call('invokeName', { name: '工具', scope: '主要导航' });
   await waitRead(() => app.call('fields'), rows => list(rows).some(row => row.name === '搜索工具'), 'tools');
-  await app.call('invokeName', { name: '安装发行包' }); await app.call('invokeName', { name: 'GitHub 发行版', scope: '发行包来源' });
+  await revealToolSetup(app); await app.call('invokeName', { name: '安装发行包' }); await app.call('invokeName', { name: 'GitHub 发行版', scope: '发行包来源' });
   await app.call('setField', { name: 'GitHub 仓库或发行链接', value: 'https://github.com/' + source.repository });
   await app.call('setField', { name: '固定版本（可选）', value: source.tag });
   const prior = new Set((await app.call('tasks')).tasks.map(task => task.id));

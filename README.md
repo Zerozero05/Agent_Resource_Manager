@@ -2,7 +2,7 @@
 
 Windows-first desktop manager for local and GitHub Agent Skills and independent agent tools. Keep one runtime folder per skill, preserve tools in their original locations, and share registered actions through the desktop and local MCP backend.
 
-**Windows x64 · 稳定版 v0.3.0**　[下载与校验](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.3.0) · [使用指南](docs/USER_GUIDE.md) · [发行说明](docs/RELEASE_v0.3.0.md)
+**Windows x64 · 稳定版 v0.3.1**　[下载与校验](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.3.1) · [使用指南](docs/USER_GUIDE.md) · [发行说明](docs/RELEASE_v0.3.1.md)
 
 在同一工作台管理本地和 GitHub 上的 Skill、独立工具及客户端连接。现有资源从原目录运行。可以从总览查看收藏、任务和来源，也可以用 Ctrl+K 查找资源和操作。
 
@@ -10,9 +10,9 @@ Windows-first desktop manager for local and GitHub Agent Skills and independent 
 - **便携版**　解压到新目录，运行 `app/agent-resource-manager.exe`。全新便携库默认在包根目录的 `data` 保存管理数据。实际路径见「设置 → 保存位置」。
 - **日常操作**　点击 Skill 名称阅读说明，打开「操作」编辑、下载或预览更新。清空搜索后保留来源和状态筛选。侧栏的操作记录先显示摘要，需要时再打开详情。
 
-**预发行版 [v0.3.1-dev.3](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.3.1-dev.3)**　支持侧栏自定义、资源置顶和失效目录重新定位。建议用便携包在新目录试用。[操作指南](https://github.com/Zerozero05/Agent_Resource_Manager/blob/v0.3.1-dev.3/docs/USER_GUIDE.md#preview-031-controls) · [发行说明](https://github.com/Zerozero05/Agent_Resource_Manager/blob/v0.3.1-dev.3/docs/RELEASE_v0.3.1-dev.3.md)
+**本版常用入口**　在「设置 → 外观」自定义侧栏，将常用资源置顶到总览，在「变化」里重新定位移动过的 Skill。[查看操作指南](docs/USER_GUIDE.md#release-031-controls)
 
-[之前的 v0.2.11](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.2.11) · [开发预览及测量记录](docs/RELEASE_v0.3.0-dev.1.md)
+[上一稳定版 v0.3.0](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.3.0) · [之前的 v0.2.11](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.2.11) · [开发预览及测量记录](docs/RELEASE_v0.3.0-dev.1.md)
 
 **许可状态：** 项目自身尚未指定开源许可证，公开源码不等于授予 MIT 等额外使用许可；第三方依赖继续遵循各自许可证，详见 [THIRD_PARTY_NOTICES](docs/THIRD_PARTY_NOTICES.txt) 和 [来源记录](docs/SOURCES.md)。
 
@@ -56,7 +56,7 @@ Windows-first desktop manager for local and GitHub Agent Skills and independent 
 - 批量核对运行依赖，区分包内缺项、外部能力、参考来源及不确定项；明确完整项自动确认，完整同范围内容一致才建立当前比较基准。本地或离线检查发现文件变化／读取失败时，旧自动核对证据失效，人工文件范围保留。
 - 外部依赖分开显示用途、引用类型、本地与已关联 GitHub 固定提交的可用性和实际采用来源；精确路径自动核对，重名候选明确选择，不按文件名猜测。支持搜索、批量改用途／绑定／重新映射／复核；自身链接和包内文件去重，命令不误报缺失文件。
 - ZIP 默认包含必要包内文件及明确必要的普通外部资源；可选包内与可选外部文件默认不选，远端独有文件及选定外部资源直接进入最终 ZIP，不新增本地副本、侧文件或临时目录。默认Skill名.zip。
-- Ctrl＋Z或侧栏撤销按钮连续撤销本次运行最近20步分类／收藏操作；输入框保留文字撤销，文件操作和显示设置不进入该历史。
+- 按 Ctrl+Z 撤销本次运行最近 20 步内的分类或收藏操作。试用版的撤销和重做按钮位于「操作记录」。输入框保留文字撤销，文件操作和显示设置不进入这段历史。
 - 冷灰日间、分层石墨灰夜间和较低亮度的暖灰绿护眼外观；Ctrl＋滚轮调整80%–160%整体缩放，Ctrl＋0恢复100%，字号独立；主题、字号与缩放在各窗口共用。
 
 ## 使用
@@ -80,7 +80,7 @@ Windows-first desktop manager for local and GitHub Agent Skills and independent 
 
 “选择本页全部 Skill”和“检查所选”仅作用于当前页的勾选项；筛选或翻页会清空选择，不会批量应用更新。
 
-一个仓库可以包含多个Skill。顶部的“远端Skill”统计条目，“GitHub仓库”按仓库地址去重；本地、远端均包含已关联项。来源中的文件夹入口始终打开真实目录，不受外部编辑器设置影响。操作结果通过侧栏固定入口在独立记录页查看，凭据与详情中的关键反馈仍就地显示。
+一个仓库可以包含多个Skill。“远端 Skill”统计条目（试用版在「视图」中查看），“GitHub仓库”按仓库地址去重；本地、远端均包含已关联项。来源中的文件夹入口始终打开真实目录，不受外部编辑器设置影响。操作结果通过侧栏固定入口在独立记录页查看，凭据与详情中的关键反馈仍就地显示。
 
 “创建令牌”打开GitHub的细粒度访问令牌页面，预填名称、30天有效期、资源所有者及读取／写入权限；在GitHub仅选择目标仓库，再生成并粘贴回管理器。访问令牌不是SSH公钥，不填写到SSH／Deploy keys表单。创建页面打不开时，可用旁边的“复制创建链接”；反馈在凭据区就地显示。
 
@@ -186,7 +186,10 @@ v0.2.7通过351项Rust测试、136项Node测试、TypeScript／Vite、格式与C
 
 | 版本 | 日期 | 主要变更 |
 | --- | --- | --- |
-| v0.3.1-dev.3（预发行） | 2026-12-20 | 1、精简导航和常用操作，支持侧栏排序和资源置顶。2、可重新定位已移动的 Skill，改进关联资源查找。3、优化长列表、内容缓存和高缩放显示。4、提供 Windows x64 试用包和校验材料。[详情](CHANGELOG.md#preview-031-dev-3) |
+| v0.3.1 | 2026-12-21 | 1、支持自定义侧栏、资源置顶和失效目录重新定位。2、减少列表排版和重复查询，限制缓存占用。3、修复高缩放遮挡、分类排序及重复提示，正式提供 Windows x64 安装包和便携包。[详情](CHANGELOG.md#release-031) |
+| v0.3.1-dev.3（预发行） | 2026-12-20 | 1、精简技能库、设置和工具操作，支持侧栏排序及资源置顶。2、增加原目录失效提示和重新定位入口，减少重复查询和列表排版。3、修复侧栏图标偏移、高缩放下的快捷键浮层、分类排序及保存反馈，同步验收脚本。4、提供 Windows x64 便携包、安装器、源码及校验清单。[详情](CHANGELOG.md#preview-031-dev-3) |
+| v0.3.1-dev.2（本地试用） | 2026-12-20 | 1、复用已核验的 GitHub 文件内容，减少重复分配。2、限制小文件缓存条目，解决清空后旧请求回填的问题。[详情](CHANGELOG.md#preview-031-dev-2) |
+| v0.3.1-dev.1（本地试用） | 2026-12-20 | 1、加快工具和依赖查询，减少大目录的内存占用。2、支持双向定位关联资源，统一待处理提示，改善分页和小窗口布局。[详情](CHANGELOG.md#preview-031-dev-1) |
 | v0.3.0 | 2026-12-19 | 1、统一管理 Skill、工具与客户端。2、简化导航、设置和任务操作，优化大型技能库搜索与检查。[详情](CHANGELOG.md#release-030) |
 | 搜索与操作记录 | 2026-12-19 | 1、连续输入时，若全部 Skill 仍匹配，沿用排序和状态统计。2、打开操作摘要时再整理最近记录。[详情](CHANGELOG.md#search-domain-20261219) |
 | 侧栏导航与分类 | 2026-12-19 | 1、搜索和切换说明时复用未改变的侧栏。2、打开分类操作或批量归类菜单时再生成选项。[详情](CHANGELOG.md#sidebar-render-20261219) |

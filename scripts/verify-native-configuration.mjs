@@ -6,7 +6,7 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/pr
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { NativeUiaSession } from './native-uia-client.mjs';
+import { NativeUiaSession, selectSettingsPage } from './native-uia-client.mjs';
 
 const FORMAT = 'agent-resource-manager-native-configuration-v1';
 const DRIVER_FORMAT = 'agent-resource-manager-native-performance-v1';
@@ -165,9 +165,7 @@ async function invoke(app, name, scope) {
   await wait(() => rows(app, name, scope), value => value.length === 1 && value[0].enabled, name); return app.call('invokeName', { name, ...(scope ? { scope } : {}) });
 }
 async function settings(app) {
-  await invoke(app, '设置', '主要导航');
-  if (!(await rows(app, '配置导入导出')).length) await invoke(app, '设置分类：常规');
-  await invoke(app, '配置导入导出', '设置分类'); await wait(() => rows(app, '预览导出配置'), value => value.length === 1 && value[0].enabled, 'configuration section');
+  await selectSettingsPage(app, '配置导入导出', invoke); await wait(() => rows(app, '预览导出配置'), value => value.length === 1 && value[0].enabled, 'configuration section');
 }
 async function taskAfter(app, before, action, expectedStatus = 'succeeded') {
   const current = await wait(() => app.call('tasks'), value => value.tasks.some(item => !before.has(item.id) && item.action === action), action);

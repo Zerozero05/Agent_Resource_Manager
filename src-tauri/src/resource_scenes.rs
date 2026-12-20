@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) enum StoreRequest {
     List,
     Eligibility(Endpoint),
+    CheckSkills(Vec<String>),
     Save {
         id: Option<String>,
         expected_revision: u64,
@@ -29,7 +30,10 @@ pub(crate) enum StoreRequest {
 }
 impl StoreRequest {
     pub(crate) fn writes(&self) -> bool {
-        !matches!(self, Self::List | Self::Eligibility(_))
+        !matches!(
+            self,
+            Self::List | Self::Eligibility(_) | Self::CheckSkills(_)
+        )
     }
 }
 struct Scene {
@@ -98,20 +102,28 @@ fn scenes(db: &Connection) -> Result<Vec<Scene>, String> {
 pub(crate) struct Eligibility {
     pub revision: u64,
     pub active_scene_id: Option<String>,
-    members: BTreeSet<Endpoint>,
+    members: BTreeMap<String, BTreeSet<String>>,
 }
 impl Eligibility {
-    fn allows(&self, endpoint: &Endpoint) -> bool {
-        self.active_scene_id.is_none() || self.members.contains(endpoint)
+    fn allows(&self, kind: &str, id: &str) -> bool {
+        self.active_scene_id.is_none() || self.members.get(kind).is_some_and(|ids| ids.contains(id))
     }
-    pub(crate) fn annotate(
-        &self,
-        endpoint: &Endpoint,
-        manual: bool,
-        exists: bool,
-        value: &mut Value,
-    ) {
-        let allowed = exists && self.allows(endpoint);
+    pub(crate) fn annotate_skill(&self, value: &mut Value) {
+        let allowed = self.allows("skill", value["id"].as_str().unwrap_or_default());
+        Self::set_status(allowed, true, true, value);
+    }
+    pub(crate) fn annotate_tool(&self, id: &str, enabled: bool, value: &mut Value) {
+        Self::set_status(self.allows("tool", id), enabled, true, value);
+    }
+    fn annotate(&self, endpoint: &Endpoint, manual: bool, exists: bool, value: &mut Value) {
+        Self::set_status(
+            exists && self.allows(&endpoint.kind, &endpoint.id),
+            manual,
+            exists,
+            value,
+        );
+    }
+    fn set_status(allowed: bool, manual: bool, exists: bool, value: &mut Value) {
         value["sceneEligible"] = json!(allowed);
         value["sceneReason"] = json!(if !exists {
             "资源已失效，请核对或移除场景中的原引用"
@@ -125,7 +137,9 @@ impl Eligibility {
 }
 pub(crate) fn eligibility(db: &Connection) -> Result<Eligibility, String> {
     let (revision, active_scene_id) = metadata(db)?;
-    let members = if let Some(id) = &active_scene_id {
+    // Borrow existing IDs during catalogue reads, including same-ID tool/Skill pairs.
+    let mut members: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    if let Some(id) = &active_scene_id {
         let serialized: String = db
             .query_row(
                 "SELECT members FROM resource_scenes WHERE id=?1",
@@ -135,10 +149,15 @@ pub(crate) fn eligibility(db: &Connection) -> Result<Eligibility, String> {
             .optional()
             .map_err(|e| e.to_string())?
             .ok_or("当前场景记录不存在，使用资格无法核对")?;
-        serde_json::from_str(&serialized).map_err(|e| format!("场景成员记录不可读：{e}"))?
-    } else {
-        BTreeSet::new()
-    };
+        let endpoints: Vec<Endpoint> =
+            serde_json::from_str(&serialized).map_err(|e| format!("场景成员记录不可读：{e}"))?;
+        for endpoint in endpoints {
+            members
+                .entry(endpoint.kind)
+                .or_default()
+                .insert(endpoint.id);
+        }
+    }
     Ok(Eligibility {
         revision,
         active_scene_id,
@@ -148,45 +167,41 @@ pub(crate) fn eligibility(db: &Connection) -> Result<Eligibility, String> {
 fn known(state: &State, tools: &[ResourceRecord]) -> BTreeMap<Endpoint, Value> {
     let mut values = BTreeMap::new();
     for tool in tools {
-        let e = Endpoint {
-            kind: "tool".into(),
-            id: tool.id.clone(),
-        };
-        values.insert(e,json!({"kind":"tool","id":tool.id,"name":tool.name,"exists":true,"enabled":tool.enabled}));
+        let (endpoint, mut summary) = Endpoint::describe_tool(tool);
+        summary["enabled"] = Value::Bool(tool.enabled);
+        values.insert(endpoint, summary);
     }
     for skill in &state.skills {
-        if let Some(id) = skill["id"].as_str() {
-            let name = skill["displayName"]
-                .as_str()
-                .filter(|v| !v.is_empty())
-                .or(skill["name"].as_str())
-                .unwrap_or(id);
-            values.insert(
-                Endpoint {
-                    kind: "skill".into(),
-                    id: id.into(),
-                },
-                json!({"kind":"skill","id":id,"name":name,"exists":true,"enabled":true}),
-            );
+        if let Some((endpoint, mut summary)) = Endpoint::describe_skill(skill) {
+            summary["enabled"] = Value::Bool(true);
+            values.insert(endpoint, summary);
         }
     }
     values
 }
-fn snapshot(db: &Connection, known: &BTreeMap<Endpoint, Value>) -> Result<Value, String> {
+fn snapshot(db: &Connection, mut known: BTreeMap<Endpoint, Value>) -> Result<Value, String> {
     let context = eligibility(db)?;
+    for (endpoint, value) in &mut known {
+        context.annotate(endpoint, value["enabled"] == true, true, value);
+    }
     let summary = |e: &Endpoint| {
-        let mut v = known.get(e).cloned().unwrap_or_else(
-            || json!({"kind":e.kind,"id":e.id,"name":e.id,"exists":false,"enabled":false}),
-        );
-        let manual = v["enabled"] == true;
-        let exists = v["exists"] == true;
-        context.annotate(e, manual, exists, &mut v);
-        v
+        known.get(e).cloned().unwrap_or_else(|| {
+            let mut missing =
+                json!({"kind":e.kind,"id":e.id,"name":e.id,"exists":false,"enabled":false});
+            context.annotate(e, false, false, &mut missing);
+            missing
+        })
     };
-    let values:Vec<_>=scenes(db)?.into_iter().map(|s|json!({"id":s.id,"name":s.name,"members":s.members.iter().map(&summary).collect::<Vec<_>>()})).collect();
-    Ok(
-        json!({"revision":context.revision,"activeSceneId":context.active_scene_id,"scenes":values,"candidates":known.keys().map(summary).collect::<Vec<_>>()}),
-    )
+    let mut definitions = Vec::new();
+    for scene in scenes(db)? {
+        let mut value = json!({"id":scene.id,"name":scene.name});
+        value["members"] = Value::Array(scene.members.iter().map(&summary).collect());
+        definitions.push(value);
+    }
+    let mut result = json!({"revision":context.revision,"activeSceneId":context.active_scene_id});
+    result["scenes"] = Value::Array(definitions);
+    result["candidates"] = Value::Array(known.into_values().collect());
+    Ok(result)
 }
 
 pub(crate) fn store(
@@ -202,9 +217,17 @@ pub(crate) fn store(
         context.annotate(endpoint, true, true, &mut value);
         return Ok((value, false));
     }
+    if let StoreRequest::CheckSkills(ids) = request {
+        // Evaluate the whole connection request against one live scene in the writer.
+        let context = eligibility(db)?;
+        if !ids.iter().all(|id| context.allows("skill", id)) {
+            return Err("当前场景未包含所选 Skill，不能建立新的客户端连接；已有入口保持".into());
+        }
+        return Ok((Value::Null, false));
+    }
     let known = known(state, tools);
     if matches!(request, StoreRequest::List) {
-        return Ok((snapshot(db, &known)?, false));
+        return Ok((snapshot(db, known)?, false));
     }
     let tx = db.unchecked_transaction().map_err(|e| e.to_string())?;
     let expected = match &request {
@@ -287,7 +310,7 @@ pub(crate) fn store(
     if changed {
         tx.execute("INSERT INTO resource_scenes_meta(id,revision,active_scene_id) VALUES(1,?1,?2) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,active_scene_id=excluded.active_scene_id",params![state_revision,active]).map_err(|e|e.to_string())?;
     }
-    let value = snapshot(&tx, &known)?;
+    let value = snapshot(&tx, known)?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok((value, changed))
 }
@@ -397,46 +420,6 @@ pub(crate) fn with_tool_scope(m: &Manager, mut reply: Value) -> Value {
     reply
 }
 
-/// Keep every registered item visible, including those outside the active scene.
-pub(crate) fn decorate(m: &Manager, request: &Value, value: &mut Value) -> Result<(), String> {
-    if !matches!(
-        request["action"].as_str(),
-        Some("resource_list" | "resource_capabilities")
-    ) {
-        return Ok(());
-    }
-    let snapshot = m.scene_store(StoreRequest::List)?;
-    let candidates = snapshot["candidates"]
-        .as_array()
-        .ok_or("场景资格结果无效")?;
-    let annotate = |record: &mut Value| {
-        if let Some(summary) = candidates
-            .iter()
-            .find(|s| s["kind"] == "tool" && s["id"] == record["id"])
-        {
-            for field in ["sceneEligible", "sceneReason", "effectiveEnabled"] {
-                record[field] = summary[field].clone();
-            }
-        } else {
-            record["sceneEligible"] = json!(false);
-            record["effectiveEnabled"] = json!(false);
-            record["sceneReason"] = json!("资源已移除，请刷新目录");
-        }
-    };
-    if let Some(items) = value["resources"].as_array_mut() {
-        for item in items {
-            annotate(item);
-        }
-    }
-    if request["action"] == "resource_capabilities" {
-        annotate(value);
-        if value["effectiveEnabled"] != true {
-            value["actions"] = json!([]);
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -497,6 +480,81 @@ mod tests {
         )
         .unwrap()
         .unwrap()
+    }
+
+    #[test]
+    fn batch_connection_checks_every_skill_in_one_current_scene_without_mutation() {
+        let (_dir, mut m, tool) = setup();
+        m.state.skills[0]["displayName"] = json!("第一项");
+        let request = json!({"action":"connect_batch","skillIds":["skill-one","skill-two"]});
+        m.ensure_request_allowed(&request).unwrap();
+        let saved = save(
+            &m,
+            None,
+            0,
+            "One",
+            json!([
+                {"kind":"skill","id":"skill-one"},{"kind":"tool","id":tool}
+            ]),
+        )
+        .unwrap();
+        let scene = &saved["scenes"][0];
+        assert_eq!(scene["members"][0]["name"], "第一项");
+        assert_eq!(scene["members"][0]["originalName"], "Skill one");
+        let active = activate(&m, scene["id"].clone(), &saved["revision"]);
+        let before = m.snapshot()["stateRevision"].clone();
+        m.ensure_request_allowed(
+            &json!({"action":"connect_batch","skillIds":["skill-one","skill-one"]}),
+        )
+        .unwrap();
+        for restricted in [
+            request.clone(),
+            json!({"action":"connect_batch","skillIds":["skill-two","skill-one"]}),
+            json!({"action":"connect","skillId":tool}),
+        ] {
+            assert!(m
+                .ensure_request_allowed(&restricted)
+                .unwrap_err()
+                .contains("当前场景"));
+        }
+        assert_eq!(m.snapshot()["stateRevision"], before);
+        assert_eq!(m.state.connections.len(), 1);
+        activate(&m, Value::Null, &active["revision"]);
+        m.ensure_request_allowed(&request).unwrap();
+    }
+
+    #[test]
+    fn display_and_capability_reads_match_the_live_scene_without_persisting_derived_fields() {
+        let (_dir, mut m, id) = setup();
+        let saved = save(
+            &m,
+            None,
+            0,
+            "Skills",
+            json!([{"kind":"skill","id":"skill-one"}]),
+        )
+        .unwrap();
+        let active_id = saved["scenes"][0]["id"].clone();
+        for target in [active_id, Value::Null] {
+            let state = activate(&m, target, &list(&m)["revision"]);
+            let expected = state["candidates"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|v| v["kind"] == "tool" && v["id"] == id)
+                .unwrap();
+            let shown = crate::dispatch(&mut m, &json!({"action":"resource_list"})).unwrap();
+            let caps = crate::dispatch(&mut m, &json!({"action":"resource_capabilities","id":id}))
+                .unwrap();
+            let stored = m
+                .resource_store(crate::resources::StoreRequest::List)
+                .unwrap();
+            for field in ["sceneEligible", "effectiveEnabled", "sceneReason"] {
+                assert_eq!(shown["resources"][0][field], expected[field]);
+                assert_eq!(caps[field], expected[field]);
+                assert!(stored["resources"][0].get(field).is_none());
+            }
+        }
     }
 
     #[test]

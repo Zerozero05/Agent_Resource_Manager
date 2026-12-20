@@ -187,8 +187,10 @@ async function search(index) {
 const clear = () => step('clear', () => click('button', '清空搜索'), `one('input[aria-label="搜索 Skill"]').value===''&&rows().length===20`);
 async function navigate(index) {
   await search(index); await clear();
+  await step('show-filter', () => click('[data-panel="filter"]', '筛选'), `one('[data-panel="filter"]').getAttribute('aria-expanded')==='true'`);
   await step('filter-github', () => click('[aria-label="来源筛选"] button', 'GitHub'), `one('[aria-label="来源筛选"] button','GitHub').getAttribute('aria-pressed')==='true'&&rows().length===0&&all('h2,h3,strong').some(e=>name(e)==='当前筛选无结果')`);
   await step('filter-all', () => click('[aria-label="来源筛选"] button', '全部'), `one('[aria-label="来源筛选"] button','全部').getAttribute('aria-pressed')==='true'&&rows().length===20`);
+  await step('hide-filter', () => click('[data-panel="filter"]', '筛选'), `one('[data-panel="filter"]').getAttribute('aria-expanded')==='false'`);
   await search(0);
   await step('open-document', () => click('[aria-label="可横向滚动的 Skill 列表"] button', 'Perf Skill 0000'), 'doc()');
   await step('tab-home', () => click('[aria-label="工作区标签"] [data-home="true"] [role="tab"]'), `one('[aria-label="工作区标签"] [data-home="true"] [role="tab"]').getAttribute('aria-selected')==='true'&&all('input[aria-label="搜索 Skill"]').length===1`);

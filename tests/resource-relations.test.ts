@@ -11,7 +11,7 @@ Object.assign(globalThis, { window: dom.window, document: dom.window.document, H
 const { createRoot } = await import('react-dom/client');
 const file = new URL('../src/ResourceRelations.tsx', import.meta.url);
 let code = ts.transpileModule(await readFile(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX } }).outputText.replace(/import\s+['"][^'"]+\.css['"];?/g, '');
-code = code.replace(/from\s+(['"])([^'"]+)\1/g, (_match, _quote, specifier: string) => `from ${JSON.stringify(import.meta.resolve(specifier))}`);
+code = code.replace(/from\s+(['"])([^'"]+)\1/g, (_match, _quote, specifier: string) => `from ${JSON.stringify(specifier === './library' ? new URL('./library.ts', file).href : import.meta.resolve(specifier))}`);
 const { ResourceRelations } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 const host = document.getElementById('root')!;
 let unmount = () => {};
@@ -185,6 +185,7 @@ test('read errors retain the last snapshot and input and wait for explicit retry
   let reads = 0; const f = fixture(async () => { if (++reads > 1) throw new Error('Synthetic offline'); return snapshot(); });
   await f.render(); await click('依赖关系'); await select(); await click('刷新关系');
   assert(host.textContent!.includes('运行依赖')); assert.equal(host.querySelector<HTMLSelectElement>('select')!.value, key(candidate())); assert(host.textContent!.includes('Synthetic offline'));
+  assert(button('添加关系').disabled); assert(button('移除关系').disabled);
   await f.render(); assert.equal(reads, 2);
 });
 
@@ -224,4 +225,43 @@ test('a pending write completed while hidden triggers no read until the panel be
   await f.render(); await click('依赖关系'); await select(); await click('添加关系'); await f.render({ visible: false, revision: 101 });
   await act(async () => pending.resolve(snapshot(10))); assert.equal(f.calls.filter(call => call.command === 'resource_relations').length, 1);
   await f.render({ visible: true, revision: 103 }); assert.equal(f.calls.filter(call => call.command === 'resource_relations').length, 2);
+});
+
+test('dependency picker limits rendered options, distinguishes names, searches aliases and submits the visible identity only', async () => {
+  const data = snapshot();
+  data.candidates.push(...Array.from({ length: 90 }, (_, i) => summary('skill', 'skill-' + i, '同名')));
+  const f = fixture(async () => data);
+  await f.render({ annotations: [{ skillId: 'skill-88', alias: '导出表格' }] }); await click('依赖关系');
+  const options = () => [...host.querySelectorAll('option')];
+  assert.equal(options().length, 41);
+  assert.match(options()[2].textContent!, /skill-0/);
+  await select(); assert(!button('添加关系').disabled);
+  await click('下一组依赖资源'); assert(button('添加关系').disabled);
+  assert.match(options()[1].textContent!, /skill-39/);
+  const input = host.querySelector<HTMLInputElement>('input[type=search]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(input, '导出表格 Skill');
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  });
+  assert.equal(options().length, 2); assert.match(options()[1].textContent!, /导出表格（同名）/);
+  await select(data.candidates.find(item => item.id === 'skill-88')!);
+  await click('添加关系');
+  assert.deepEqual(f.calls.at(-1)!.args.dependency, { kind: 'skill', id: 'skill-88' });
+  assert.equal(f.calls.length, 2);
+});
+
+test('opening dependencies preserves kind and ID in either direction without changing relations', async () => {
+  const targets: RelationEndpoint[] = [];
+  const state = snapshot();
+  state.dependencies[0].dependency.alias = '工具别名';
+  state.dependencies.push(edge('obsolete', owner(), summary('skill', 'gone', '失效项目', { exists: false })));
+  const f = fixture(async () => state);
+  await f.render({ onNavigate: (target: RelationEndpoint) => targets.push(target), readOnly: true,
+    annotations: [{ skillId: 'consumer', alias: '个人别名' }] });
+  await click('依赖关系');
+  await click('查看工具「工具别名」详情');
+  await click('查看Skill「个人别名」详情');
+  assert.deepEqual(targets, [{ kind: 'tool', id: 'runtime' }, { kind: 'skill', id: 'consumer' }]);
+  assert.equal(host.querySelectorAll('.relation-name').length, 2);
+  assert.equal(f.calls.length, 1);
 });

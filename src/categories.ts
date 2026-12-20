@@ -30,3 +30,16 @@ export function categoryColors(categories: readonly Category[]): Map<string, Cat
 export function categoryColor(category: Category | undefined, resolved: ReadonlyMap<string, CategoryColor>): CategoryColor | undefined {
   return category ? resolved.get(category.id) : undefined;
 }
+
+// Preserve the original slots of hidden categories and of the other pin group.
+export function reorderedCategoryIds(categories: Category[], peers: string[], source: string, target: string, after: boolean) {
+  const visible = new Set(peers);
+  const order = categories.map(category => category.id);
+  const group = order.filter(id => visible.has(id) && id !== source);
+  const index = group.indexOf(target);
+  if (!visible.has(source) || !order.includes(source) || index < 0) return null;
+  group.splice(index + (after ? 1 : 0), 0, source);
+  let pos = 0;
+  const result = order.map(id => visible.has(id) ? group[pos++] : id);
+  return result.some((id, i) => id !== order[i]) ? result : null;
+}

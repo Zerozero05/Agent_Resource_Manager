@@ -18,11 +18,12 @@ export class LibraryReadingBoundary extends Component<LibraryReadingBoundaryProp
     const panel = this.props.root.current?.querySelector<HTMLElement>('.library-panel');
     const scroller = panel?.closest<HTMLElement>('[data-pane-scroll]');
     if (!panel || !scroller) return null;
-    const rows = [...panel.querySelectorAll<HTMLElement>('[data-skill-id]')];
-    const viewport = scroller.getBoundingClientRect();
-    const firstVisible = rows.find(row => { const rect = row.getBoundingClientRect(); return rect.bottom > viewport.top && rect.top < viewport.bottom; });
     const active = panel.ownerDocument.activeElement as HTMLElement | null;
     const focusedRow = active?.closest<HTMLElement>('[data-skill-id]');
+    if (scroller.scrollTop <= 0 && !focusedRow) return null;
+    const rows = [...panel.querySelectorAll<HTMLElement>('[data-skill-id]')];
+    const viewport = scroller.getBoundingClientRect();
+    const firstVisible = scroller.scrollTop > 0 && rows.find(row => { const rect = row.getBoundingClientRect(); return rect.bottom > viewport.top && rect.top < viewport.bottom; });
     return {
       scroller, previousIds: previous.items.map(item => item.id),
       anchor: firstVisible ? { id: firstVisible.dataset.skillId!, offset: firstVisible.getBoundingClientRect().top - viewport.top } : null,

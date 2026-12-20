@@ -15,6 +15,8 @@ const request = <T,>(action: string, args: Record<string, unknown>) => invoke<T>
 const copy = (draft: ExportSelectionDraft): ExportSelectionDraft => ({ ...draft, selectedIds: [...draft.selectedIds] });
 
 /** One memory-only draft per Skill, shared by its files/export panes and windows. */
+const NO_SELECTION: string[] = [];
+
 export function useExportSelection({ skillId, paneId, enabled, visible = true }: { skillId?: string | null; paneId: string; enabled: boolean; visible?: boolean }) {
   const [draft, setDraft] = useState<ExportSelectionDraft | null>(null);
   const [loading, setLoading] = useState(false), [pending, setPending] = useState(false), [error, setError] = useState('');
@@ -151,5 +153,5 @@ export function useExportSelection({ skillId, paneId, enabled, visible = true }:
     };
   }, [skillId, paneId, enabled, accept, active, enqueue, load, read, refresh]);
   useEffect(() => { context.current?.updatePolling?.(); }, [visible]);
-  return { draft, selectedIds: draft?.selectedIds || [], loading, pending, error, active: enabled && !!skillId, toggle, set, reset, clearIfCurrent, refresh, flush };
+  return { draft, selectedIds: draft?.selectedIds || NO_SELECTION, loading, pending, error, active: enabled && !!skillId, toggle, set, reset, clearIfCurrent, refresh, flush };
 }

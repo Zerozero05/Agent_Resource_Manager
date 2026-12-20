@@ -38,7 +38,9 @@ export function ShortcutHelp({ mode, visible }: { mode: ShortcutHelpMode; visibl
         right: ((viewport?.offsetLeft || 0) + (viewport?.width || innerWidth)) / zoom,
         bottom: ((viewport?.offsetTop || 0) + (viewport?.height || innerHeight)) / zoom,
       });
-      const value = shortcutHelpPlacement(logical(button), bounds, 22 * Number.parseFloat(rootStyle.fontSize), header.offsetHeight + body.scrollHeight + 2);
+      const actions = main.querySelector<HTMLElement>('.page-header .header-actions');
+      const value = shortcutHelpPlacement(logical(button), bounds, 22 * Number.parseFloat(rootStyle.fontSize),
+        header.offsetHeight + body.scrollHeight + 2, actions ? logical(actions) : undefined);
       if (!value) { close(); return; }
       setPosition(previous => {
         const next = { left: value.left, top: value.top, width: value.width, maxHeight: value.maxHeight, ready: true };

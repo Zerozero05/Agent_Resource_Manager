@@ -1082,7 +1082,7 @@ test('owned-focus diagnosis seals every later business or input operation while 
   assert.ok(gate.index < harness.indexOf("$value=switch($request.op)"));
   assert.match(harness, /\$request\.op -eq 'diagnoseOwnedFocus' -and \(\$PrivateUi -or -not \$KeyboardInput -or -not \$AccessibilityInput\)/);
   assert.match(harness, /'diagnoseOwnedFocus'\s*\{\s*try\{\$session\.DiagnoseOwnedFocus\(\)\}\s*finally\{\$report\.ownedFocusDiagnostic=\$session\.LastOwnedFocusDiagnostic\}/);
-  assert.match(harness, /\$report\.status=if\(\$session\.FocusDiagnosticOnly\)\{'owned-focus-diagnostic-only'\}/);
+  assert.match(harness, /\$report\.status=if\(\$clientReleased\)\{'diagnostic-client-released'\}elseif\(\$session\.FocusDiagnosticOnly\)\{'owned-focus-diagnostic-only'\}/);
   const quit = sourceSection('  public bool Quit()', '  public void StartCheck()');
   assert.match(quit, /InvokePattern/);
   assert.doesNotMatch(quit, /SendInput\(|Send\(|Key\(|SetForegroundWindow\(|SetFocus\(/);
@@ -1266,7 +1266,10 @@ test('popup CLI is explicit loads-only and mutually exclusive before any native 
   const end = runner.indexOf('const inputCondition', start);
   assert.ok(dependencyStart >= 0 && dependencyEnd > dependencyStart && dependencyEnd < start);
   assert.ok(start >= 0 && end > start);
-  const validate = new Function('options', runner.slice(dependencyStart, dependencyEnd) + runner.slice(start, end) + ';return {popupSelection,closedSelection,foregroundSelection};');
+  const fixtureStart = runner.indexOf('const stageFixturePaths = argumentPairs.');
+  assert.ok(fixtureStart >= 0 && fixtureStart < dependencyStart);
+  const validate = new Function('options', 'const argumentPairs = Object.entries(options);' +
+    runner.slice(fixtureStart, dependencyEnd) + runner.slice(start, end) + ';return {popupSelection,closedSelection,foregroundSelection};');
   const loadFixtures = { 'download-spec': 'synthetic-download-spec.json', 'stage-fixture': 'synthetic-stage-fixture.json' };
   const permitted = { ...loadFixtures, suite: 'loads', 'accessibility-input': true, 'popup-select': 'true' };
   assert.deepEqual(validate(permitted), { popupSelection: true, closedSelection: false, foregroundSelection: false });

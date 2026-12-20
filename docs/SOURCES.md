@@ -1,5 +1,23 @@
 # Sources and dependencies
 
+## 侧栏、筛选和列表性能 — 2026-12-20
+
+- [Windows NavigationView](https://learn.microsoft.com/en-us/windows/apps/design/controls/navigationview) 与 [Command bar](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar) 用于核对紧凑导航与常用操作分层。保留顶部侧栏开关，在工作台内使用已有组件和图标。
+- [Carbon Data table](https://carbondesignsystem.com/components/data-table/usage/) 用于审查搜索、筛选、视图与批量操作的相对位置。可取消隐藏筛选栏里已生效的条件。
+- [WAI-ARIA Disclosure](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/) 用于核对展开状态及键盘入口。对保存失败、快捷键大字号和跨页焦点使用本项目的交互检查。
+- MDN 的 [content-visibility](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/content-visibility) 与 [contain-intrinsic-block-size](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/contain-intrinsic-block-size) 用于核对离屏渲染和尺寸保留。通过相同工具列表比较不同排版策略，另测滚动和键盘焦点。
+
+仅参考在线说明，未复制或安装外部组件。视觉检查和性能数据由本项目的测试环境产生。
+
+## 资源目录、交互与渲染 — 2026-12-20
+
+- [Microsoft Learn · List/details](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/list-details)　保留当前列表上下文，让工具详情和定位入口跟随选择。
+- [WAI-ARIA APG · Disclosure](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/)　可展开入口标明当前状态，提供键盘可操作的触发控件。来源与路径复用原生 details 和 summary。
+- [React · memo](https://react.dev/reference/react/memo)　减少无变化的任务通知触发的渲染，按数据变化计算工具索引和任务计数。
+- [web.dev · DOM size and interactivity](https://web.dev/articles/dom-size-and-interactivity)　限制一次挂载的行和候选项数量，结合输入响应时间与节点计数做前后对照。
+
+以上为在线阅读的设计与实现参考。本轮沿用项目现有运行依赖。
+
 ## CC Switch 的列表管理方式 — 2026-11-30
 
 - 参照本机 CC Switch v4.0.40 对应提交 `f19a9d4`。其技能矩阵逐项展示客户端绑定。这里用已有连接记录为每个 Skill 提供一个紧凑入口，多客户端可展开选择。选择后按 Skill 和客户端定位，沿用原有连接预览及手动使用确认。[UnifiedSkillsPanel.tsx](https://github.com/farion1231/cc-switch/blob/f19a9d4f4f08bda03106a7be87c77cbcdf55b019/src/components/skills/UnifiedSkillsPanel.tsx) · [AppMatrix.tsx](https://github.com/farion1231/cc-switch/blob/f19a9d4f4f08bda03106a7be87c77cbcdf55b019/src/components/mcp/AppMatrix.tsx)

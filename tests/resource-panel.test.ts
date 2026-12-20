@@ -119,6 +119,8 @@ test('same-name installations expose distinct original paths and separate manage
   assert(detail.textContent!.includes('登记版本' + second.version));
   assert(detail.textContent!.includes('外部安装 · 原位置保留'));
   assert.equal(detail.querySelector('.resource-capabilities li span')!.textContent, '已配置，待验证');
+  assert.deepEqual(calls, ['resource_list'], 'opening the summary reads no action history');
+  await click(button('使用'));
   assert.deepEqual(calls, ['resource_list', 'resource_runtime']);
 });
 
@@ -135,6 +137,8 @@ test('tool detail wires lazy relation reads to its identity, Basic mode and visi
   const view = root();
   await act(async () => view.render(createElement(ResourcePanel, { action, readOnly: true, revision: 100 })));
   await click(button('one')); assert.equal(calls.filter(call => call.command === 'resource_relations').length, 0);
+  await click(button('关联'));
+  assert.equal(calls.filter(call => call.command === 'resource_relations').length, 0);
   await click(button('依赖关系')); assert.equal(calls.filter(call => call.command === 'resource_relations').length, 1); assert.equal(button('添加关系'), undefined);
   await act(async () => view.render(createElement(ResourcePanel, { action, readOnly: true, revision: 101, visible: false })));
   assert.equal(calls.filter(call => call.command === 'resource_relations').length, 1);
@@ -213,14 +217,17 @@ test('basic mode keeps resource information and results readable without offerin
     return { run, stdout: 'synthetic read-only result', stderr: '', outputTruncated: false };
   };
   await act(async () => root().render(createElement(ResourcePanel, { action, readOnly: true })));
-  assert.equal(button('登记现有工具').disabled, true);
+  assert.equal(button('添加工具'), undefined);
+  assert.equal(button('登记现有工具'), undefined);
   await openTools();
   assert.equal(button('编辑').disabled, true);
   assert.equal(button('停用').disabled, true);
   assert(host.textContent?.includes('基本模式只读'));
   await click(host.querySelector('.resource-name-button')!);
+  await click(button('使用'));
   assert.equal(button('登记运行入口').disabled, true);
-  assert.equal(button('使用').disabled, true);
+  const call = Array.from(host.querySelectorAll<HTMLButtonElement>('.resource-actions-panel button')).find(element => element.textContent === '使用')!;
+  assert.equal(call.disabled, true);
   assert.equal(button('停止').disabled, true);
   assert.equal(host.querySelector('[aria-label="卸载工具"]'), null);
   await click(button('查看结果'));
@@ -238,6 +245,7 @@ test('registration sends explicit original path and unknown version; metadata su
     assert.equal(command, 'resource_register'); return { resource: { ...item('new'), ...args } };
   };
   await act(async () => root().render(createElement(ResourcePanel, { action })));
+  if (button('添加工具')) await click(button('添加工具'));
   await click(button('登记现有工具'));
   const form = host.querySelector('form')!;
   const fields = form.querySelectorAll('input');
@@ -261,6 +269,7 @@ test('adopting a tool preserves unsaved personal fields and saves them against t
     assert.equal(command, 'resource_update'); return { resource: { ...adopted, ...args.changes, revision: 2 } };
   };
   await act(async () => root().render(createElement(ResourcePanel, { action })));
+  if (button('添加工具')) await click(button('添加工具'));
   await click(button('登记现有工具'));
   const fields = host.querySelectorAll<HTMLInputElement>('.resource-editor fieldset > label input');
   await change(fields[0], '个人名称'); await change(fields[1], adopted.rootPath); await change(fields[4], '个人别名');
@@ -321,6 +330,7 @@ test('simultaneous toggle clicks submit once and distinguish disable from stop',
 test('IME confirmation does not submit while entering a resource name', async () => {
   const action = async () => ({ resources: [] });
   await act(async () => root().render(createElement(ResourcePanel, { action })));
+  if (button('添加工具')) await click(button('添加工具'));
   await click(button('登记现有工具'));
   const event = new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing: true });
   host.querySelector('form input')!.dispatchEvent(event);
@@ -400,6 +410,8 @@ test('directory relocation chooses and previews the existing resource before sav
   let draft: ResourcePanelDraft | undefined;
   await act(async () => root().render(createElement(ResourcePanel, { action, onDraft: (value: ResourcePanelDraft) => { draft = value; } })));
   await click(button(resource.name));
+  await click(button('使用'));
+  await click(button('维护'));
   const disclosure = button('重新定位目录…');
   assert.equal(disclosure.getAttribute('aria-expanded'), 'false');
   assert.equal(host.querySelector('[aria-label="工具现在所在目录"]'), null);
@@ -431,9 +443,11 @@ test('directory relocation chooses and previews the existing resource before sav
   assert.deepEqual([...host.querySelectorAll('.resource-name-button span')].map(value => value.textContent), ['two', resource.name]);
   assert.equal(host.querySelector('.resource-row.selected .resource-name-button span')!.textContent, resource.name);
   assert.equal(draft!.selectedId, resource.id); assert.deepEqual(draft!.resourceOrder, ['two', resource.id]);
-  assert.equal(host.querySelector('.resource-detail > dl .resource-path')!.textContent, newRoot);
+  assert.equal(button('确认重新定位'), undefined);
+  assert(host.querySelector('.resource-notice')!.textContent!.includes('原管理记录已保留'));
+  await click(button('概况'));
+  assert.equal(host.querySelector('.tool-topic:not([hidden]) > dl .resource-path')!.textContent, newRoot);
   assert.equal(host.querySelector('.resource-row.selected .resource-version')!.textContent, 'original-v1');
-  assert.equal(button('确认重新定位'), undefined); assert(host.querySelector('.resource-notice')!.textContent!.includes('原管理记录已保留'));
   assert.deepEqual(calls.map(call => call.command), ['resource_list', 'resource_runtime', 'preview_resource_relocate', 'apply_resource_relocate']);
 });
 
@@ -1113,6 +1127,9 @@ test('a hidden tool panel defers catalogue refresh and focus, then reads once wh
     await f.render({ visible: true });
     assert.equal(f.calls.filter(call => call.command === 'resource_list').length, 1);
     assert.equal(scrolls, 1);
+    assert.equal(f.calls.filter(call => call.command === 'resource_runtime').length, 0);
+    await click(button('使用'));
+    assert.equal(f.calls.filter(call => call.command === 'resource_runtime').length, 1);
     await f.render({ visible: false, revision: 4, focusRequest: 2 });
     await f.render({ revision: 5 });
     assert.equal(f.calls.filter(call => call.command === 'resource_list').length, 1);
@@ -1195,6 +1212,7 @@ test('a restored editor cannot save before its first current catalogue read has 
 
 test('a new registration draft restores its fields without registering or restoring installation permissions', async () => {
   const f = restoredPanelFixture([]); await f.render();
+  if (button('添加工具')) await click(button('添加工具'));
   await click(button('登记现有工具'));
   const fields = host.querySelectorAll<HTMLInputElement>('.resource-editor input');
   await change(fields[0], '新工具草稿'); await change(fields[1], 'D:/synthetic/new-draft');
@@ -1267,4 +1285,40 @@ test('scene exclusion blocks future calls but keeps parameters, owned task stopp
   await act(async () => host.querySelector('.resource-call-form')!.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))); assert(!calls.includes('resource_invoke'));
   await click(button('停止')); assert.deepEqual(calls, ['resource_runtime', 'resource_stop']);
   await render({ ...base, enabled: false, sceneEligible: true, effectiveEnabled: false }); assert.equal(button('使用').disabled, true); assert.equal(button('执行').disabled, true);
+});
+
+test('large tool pages keep the active editor mounted, restore position and use effective capability status', async () => {
+  const resources = Array.from({ length: 101 }, (_, i) => item('tool-' + i));
+  const catalog = [...resources, { ...item('limited'), sceneEligible: false },
+    { ...item('signin'), capabilities: [{ id: 'a', label: '同步', status: 'needs_login' }] }];
+  let saved: ResourcePanelDraft | undefined;
+  const action = async (_: string, command: string) => command === 'resource_list' ? { resources: catalog } : { runs: [] };
+  const view = root(), props = { action, onDraft: (draft: ResourcePanelDraft) => { saved = draft; } };
+  await act(async () => view.render(createElement(ResourcePanel, props)));
+  assert.equal(host.querySelectorAll('.resource-row').length, 20);
+  await click(host.querySelector('[aria-label="下一页工具"]')!);
+  await click(button('tool-24'));
+  const detail = host.querySelector('.resource-detail')!;
+  assert.equal(detail.previousElementSibling, button('tool-24').closest('article'));
+  assert.equal(saved?.page, 2);
+  await click(host.querySelector('[aria-label="上一页工具"]')!);
+  assert.equal(host.querySelector('.resource-detail'), detail);
+  assert.equal(detail.hasAttribute('hidden'), true);
+  await click(host.querySelector('.resource-return-detail')!);
+  assert.equal(saved?.page, 2);
+  assert.equal(detail.hasAttribute('hidden'), false);
+  assert.equal(document.activeElement, detail);
+  await change(host.querySelector<HTMLInputElement>('[aria-label="搜索工具"]')!, 'tool-50');
+  assert.equal(detail.hasAttribute('hidden'), true);
+  assert.match(host.querySelector('.resource-return-detail')!.textContent!, /清除筛选/);
+  await click(host.querySelector('.resource-return-detail')!);
+  assert.equal(saved?.query, '');
+  assert.equal(saved?.page, 2);
+  assert.equal(host.querySelector('.resource-detail'), detail);
+  assert.equal(detail.hasAttribute('hidden'), false);
+  await act(async () => view.render(createElement(ResourcePanel, { ...props, focusResourceId: 'signin', focusRequest: 1 })));
+  assert.equal(saved?.page, 6);
+  assert.equal(host.querySelectorAll('.resource-row').length, 3);
+  assert.deepEqual([...host.querySelectorAll('.resource-state')].map(row => row.textContent), ['管理入口已启用', '场景未启用', '需要登录']);
+  assert.equal(host.querySelector('.resource-detail')!.previousElementSibling, button('signin').closest('article'));
 });
