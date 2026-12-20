@@ -2,13 +2,15 @@
 
 Windows-first desktop manager for local and GitHub Agent Skills and independent agent tools. Keep one runtime folder per skill, preserve tools in their original locations, and share registered actions through the desktop and local MCP backend.
 
-**Windows x64 · v0.3.0**　[下载与校验](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.3.0) · [使用指南](docs/USER_GUIDE.md) · [发行说明](docs/RELEASE_v0.3.0.md)
+**Windows x64 · 稳定版 v0.3.0**　[下载与校验](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.3.0) · [使用指南](docs/USER_GUIDE.md) · [发行说明](docs/RELEASE_v0.3.0.md)
 
 在同一工作台管理本地和 GitHub 上的 Skill、独立工具及客户端连接。现有资源从原目录运行。可以从总览查看收藏、任务和来源，也可以用 Ctrl+K 查找资源和操作。
 
 - **安装版**　需要 Microsoft Edge WebView2 Runtime。升级前先在旧版右上角「？」中选择「完全退出管理器」。保留原有管理数据和路径设置。
 - **便携版**　解压到新目录，运行 `app/agent-resource-manager.exe`。全新便携库默认在包根目录的 `data` 保存管理数据。实际路径见「设置 → 保存位置」。
 - **日常操作**　点击 Skill 名称阅读说明，打开「操作」编辑、下载或预览更新。清空搜索后保留来源和状态筛选。侧栏的操作记录先显示摘要，需要时再打开详情。
+
+**预发行版 [v0.3.1-dev.3](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.3.1-dev.3)**　支持侧栏自定义、资源置顶和失效目录重新定位。建议用便携包在新目录试用。[操作指南](https://github.com/Zerozero05/Agent_Resource_Manager/blob/v0.3.1-dev.3/docs/USER_GUIDE.md#preview-031-controls) · [发行说明](https://github.com/Zerozero05/Agent_Resource_Manager/blob/v0.3.1-dev.3/docs/RELEASE_v0.3.1-dev.3.md)
 
 [之前的 v0.2.11](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.2.11) · [开发预览及测量记录](docs/RELEASE_v0.3.0-dev.1.md)
 
@@ -184,6 +186,7 @@ v0.2.7通过351项Rust测试、136项Node测试、TypeScript／Vite、格式与C
 
 | 版本 | 日期 | 主要变更 |
 | --- | --- | --- |
+| v0.3.1-dev.3（预发行） | 2026-12-20 | 1、精简导航和常用操作，支持侧栏排序和资源置顶。2、可重新定位已移动的 Skill，改进关联资源查找。3、优化长列表、内容缓存和高缩放显示。4、提供 Windows x64 试用包和校验材料。[详情](CHANGELOG.md#preview-031-dev-3) |
 | v0.3.0 | 2026-12-19 | 1、统一管理 Skill、工具与客户端。2、简化导航、设置和任务操作，优化大型技能库搜索与检查。[详情](CHANGELOG.md#release-030) |
 | 搜索与操作记录 | 2026-12-19 | 1、连续输入时，若全部 Skill 仍匹配，沿用排序和状态统计。2、打开操作摘要时再整理最近记录。[详情](CHANGELOG.md#search-domain-20261219) |
 | 侧栏导航与分类 | 2026-12-19 | 1、搜索和切换说明时复用未改变的侧栏。2、打开分类操作或批量归类菜单时再生成选项。[详情](CHANGELOG.md#sidebar-render-20261219) |

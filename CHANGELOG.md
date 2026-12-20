@@ -1,5 +1,14 @@
 # 完整更新记录
 
+<a id="preview-031-dev-3"></a>
+
+## v0.3.1-dev.3 — 2026-12-20（预发行）
+
+1. 侧栏可以排序并隐藏低频页面。技能分类按页面显示，支持折叠、置顶和搜索。Ctrl+K 可进入隐藏的页面，设置和工具详情按用途分组。
+2. 在「变化」中对失效的本地 Skill 目录预览新位置。保留原文件和显式确认，支持在工具和依赖资源之间双向定位。
+3. 搜索复用排序结果，长工具列表减少屏幕外排版。复用已核验的 GitHub 内容，对缓存大小和条目数量设置上限。修正侧栏图标偏移、快捷键遮挡及保存失败提示。
+4. [预发行版下载](https://github.com/Zerozero05/Agent_Resource_Manager/releases/tag/v0.3.1-dev.3)提供 Windows x64 便携包、安装器、源码与校验材料。建议试用便携包，v0.3.0 保持为默认稳定版。[使用方法与验证范围](https://github.com/Zerozero05/Agent_Resource_Manager/blob/v0.3.1-dev.3/docs/RELEASE_v0.3.1-dev.3.md)
+
 <a id="release-030"></a>
 
 ## v0.3.0 — 2026-12-19
