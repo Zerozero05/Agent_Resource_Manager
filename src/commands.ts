@@ -4,12 +4,14 @@ import { SETTINGS_SECTIONS, SETTINGS_SECTION_KEYS, type SettingsSectionKey } fro
 export type CommandTarget =
   | { kind: 'skill'; id: string; section: 'docs' | 'files' }
   | { kind: 'tool'; id: string }
+  | { kind: 'category'; id: string }
   | { kind: 'resource-action'; id: string; actionId: string; expectedRevision: number }
   | { kind: 'view'; view: 'dashboard' | 'resources' | 'skills' | 'tools' | 'changes' | 'clients' | 'settings' }
   | { kind: 'settings'; section: SettingsSectionKey }
+  | { kind: 'create-category' }
   | { kind: 'history' };
 export type Command = { id: string; label: string; detail: string; keywords: string; target: CommandTarget; disabledReason?: string };
-export type CommandSkill = { id: string; name: string; displayName?: string; alias?: string; notes?: string; description?: string; localPath?: string | null; repo?: string | null; remotePath?: string | null; version?: string | null };
+export type CommandSkill = { id: string; categoryId?: string | null; name: string; displayName?: string; alias?: string; notes?: string; description?: string; localPath?: string | null; repo?: string | null; remotePath?: string | null; version?: string | null };
 
 function capabilityText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -19,7 +21,10 @@ function capabilityText(value: unknown): string {
 }
 
 /** Registered actions open their existing parameter forms; capability declarations are not actions. */
-export function buildCommands(skills: readonly CommandSkill[], resources: readonly Resource[], options: { readOnly?: boolean } = {}): Command[] {
+export function buildCommands(skills: readonly CommandSkill[], resources: readonly Resource[], options: {
+  readOnly?: boolean; canCreateCategory?: boolean; categories?: readonly { id: string; name: string }[];
+  pinned?: readonly string[]; recent?: readonly string[];
+} = {}): Command[] {
   const commands: Command[] = [
     ...([['dashboard', '总览', 'Dashboard 仪表盘 收藏 任务'], ['resources', '全部资源', '资源目录 Skills 工具 搜索'], ['skills', '技能库', 'Skills'], ['tools', '工具目录', '资源 CLI MCP 便携程序'], ['changes', '变化', '检查 更新 差异'], ['clients', '客户端', 'Codex Claude Cursor 连接']] as const).map(([view, label, keywords]) => ({ id: `view:${view}`, label: `打开${label}`, detail: '导航', keywords, target: { kind: 'view' as const, view } })),
     ...SETTINGS_SECTION_KEYS.map(section => {
@@ -28,9 +33,16 @@ export function buildCommands(skills: readonly CommandSkill[], resources: readon
     }),
     { id: 'history', label: '操作记录', detail: '查看任务及结果，不重新执行', keywords: '任务 历史 进度 结果', target: { kind: 'history' } },
   ];
+  if (options.canCreateCategory && !options.readOnly) {
+    commands.push({ id: 'create-category', label: '创建分类', detail: '技能库 · 打开分类编辑框', keywords: '新增分类 新建分类 添加分类', target: { kind: 'create-category' } });
+  }
+  const categories = new Map(options.categories?.map(({ id, name }) => [id, name]));
+  for (const [id, label] of categories) {
+    commands.push({ id: 'category:' + id, label, detail: '分类 · 浏览技能', keywords: '分类 技能库', target: { kind: 'category', id } });
+  }
   for (const skill of skills) {
     const label = skill.alias || skill.displayName || skill.name;
-    const keywords = `${skill.name} ${skill.displayName || ''} ${skill.alias || ''} ${skill.notes || ''} ${skill.description || ''} ${skill.repo || ''} ${skill.remotePath || ''} ${skill.localPath || ''} ${skill.version || ''}`;
+    const keywords = `${categories.get(skill.categoryId || '') || ''} ${skill.name} ${skill.displayName || ''} ${skill.alias || ''} ${skill.notes || ''} ${skill.description || ''} ${skill.repo || ''} ${skill.remotePath || ''} ${skill.localPath || ''} ${skill.version || ''}`;
     commands.push({ id: `skill:${skill.id}:docs`, label, detail: 'Skill · 查看说明', keywords: `${keywords} 说明 docs`, target: { kind: 'skill', id: skill.id, section: 'docs' } });
     commands.push({ id: `skill:${skill.id}:files`, label: `${label} · 文件`, detail: 'Skill · 查看文件', keywords: `${keywords} 文件 files`, target: { kind: 'skill', id: skill.id, section: 'files' } });
   }
@@ -47,7 +59,16 @@ export function buildCommands(skills: readonly CommandSkill[], resources: readon
       });
     }
   }
-  return commands;
+  const preferred = [...new Set([...(options.pinned || []), ...(options.recent || [])])];
+  if (!preferred.length) return commands;
+  const rank = new Map(preferred.map((key, index) => [key.startsWith('skill:') ? key + ':docs' : key, index]));
+  const first: Command[] = [], rest: Command[] = [];
+  for (const command of commands) {
+    const index = rank.get(command.id);
+    if (index === undefined) rest.push(command);
+    else first[index] = command;
+  }
+  return first.filter(Boolean).concat(rest);
 }
 
 const normalizeCommand = (text: string) => text.normalize('NFKC').replaceAll('\\', '/').toLocaleLowerCase();

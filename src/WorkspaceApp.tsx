@@ -1,3 +1,4 @@
+import { recentResources } from './recent';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -73,6 +74,7 @@ export default function WorkspaceApp({ startup = { basicMode: false } }: { start
   const loaded = useRef(new Set<string>());
   const bridges = useRef(new Map<string, SessionBridge>());
   const [sidebarControl, setSidebarControl] = useState<SessionBridge['sidebar']>();
+  const [commandHost, setCommandHost] = useState<HTMLDivElement | null>(null);
   const [sidebarHost, setSidebarHost] = useState<HTMLDivElement | null>(null);
   const [error, setError] = useState('');
   const [closing, setClosing] = useState(false);
@@ -325,6 +327,7 @@ export default function WorkspaceApp({ startup = { basicMode: false } }: { start
     void applyReply(api('workspace_open_pane', { pane })).finally(() => { openingHistory.current = false; });
   }, [applyReply, focusPane, label]);
   const openDetail = useCallback((skill: { id: string; name: string; displayName?: string }, section: 'docs' | 'files' | 'source') => {
+    recentResources.open('skill', skill.id);
     const existing = current.current.windows.flatMap(window => window.panes).find(pane => pane.kind === 'detail' && pane.skillId === skill.id);
     if (existing) {
       void applyReply(api('workspace_focus_pane', { paneId: existing.id, section })); return;
@@ -591,12 +594,12 @@ export default function WorkspaceApp({ startup = { basicMode: false } }: { start
     {basicMode && <div className="workspace-error" role="status"><span><strong>基本模式</strong> · 只读查看资源与诊断，自动维护和工具启动已暂停；原设置保持不变。{startup.warnings?.join(' ')}</span><button onClick={() => goHome('settings')}>查看保存位置</button></div>}
     {error && <div className="workspace-error" role="alert"><span>{error}</span><button onClick={() => setError('')}>关闭提示</button></div>}
     {closing && <div className="workspace-closing" role="status">{closingMode === 'windows' ? '正在保存并关闭界面，后台任务继续运行…' : closingMode === 'migration' ? '正在保存并等待关键任务完成，然后迁移并重启…' : '正在保存并等待关键任务完成，然后完全退出…'}</div>}
-    <WorkspaceShell panes={panes} activePaneId={incomingPanes.at(-1)?.id || owner?.activePaneId || panes[0].id} splitView={owner?.splitView} onSplitChange={splitView => { void applyReply(api('workspace_set_split', { splitView: splitView || null })); }} pendingTransfers={pendingTransfers} taskBadges={badges} shortcutsBlocked={closing} sidebarExpanded={sidebarControl?.expanded} onToggleSidebar={sidebarControl?.toggle} onSidebarHost={setSidebarHost} checkControl={<CheckControl snapshot={managerSnapshot} tasks={tasks} onSnapshot={acceptSnapshot} onCheckCompletion={acceptCheckCompletion} disabled={closing || basicMode} />}
+    <WorkspaceShell panes={panes} activePaneId={incomingPanes.at(-1)?.id || owner?.activePaneId || panes[0].id} splitView={owner?.splitView} onSplitChange={splitView => { void applyReply(api('workspace_set_split', { splitView: splitView || null })); }} pendingTransfers={pendingTransfers} taskBadges={badges} shortcutsBlocked={closing} sidebarExpanded={sidebarControl?.expanded} onToggleSidebar={sidebarControl?.toggle} onSidebarHost={setSidebarHost} commandControl={<div className="workspace-command-host" ref={setCommandHost} />} checkControl={<CheckControl onAudit={sidebarControl?.audit} snapshot={managerSnapshot} tasks={tasks} onSnapshot={acceptSnapshot} onCheckCompletion={acceptCheckCompletion} disabled={closing || basicMode} />}
       onActivate={id => { void applyReply(api('workspace_activate', { paneId: id })); }} onClose={closePane}
       onReorder={(id, beforeId) => { const window = current.current.windows.find(item => item.label === label); if (window) void applyReply(api('workspace_save', { panes: reorderWorkspacePanes(window.panes, id, beforeId), activePaneId: window.activePaneId, expectedRevision: current.current.revision })); }}
       onDetach={(id, point) => { void movePane(id, point); }} onReturn={label === 'main' ? undefined : id => { void movePane(id, undefined, true); }}
       onResetLayout={() => { void applyReply(api('workspace_reset_layout')); }} onShowHelp={() => setShowHelp(value => !value)}
-      renderPane={(pane, active, visible) => <WorkspaceSessionContext.Provider key={pane.id} value={{ pane, active, visible, sidebarHost, owned: ownerPanes.some(item => item.id === pane.id), isTransferring: () => moving.current.has(pane.id) || ((current.current.transfers || []) as Transfer[]).some(item => item.paneId === pane.id), closing, initialDraft: drafts[pane.id] || {}, managerSnapshot, tasks, acceptSnapshot, register, openDetail, openHistory, openOperation: (modal, draft, title, skillId) => openOperation(modal, { ...draft, originPaneId: pane.id }, title, skillId, active, pane.id), updateNavigation, goHome, closePane, focusPane, requestStorageRestart }}>{Object.prototype.hasOwnProperty.call(drafts, pane.id) ? <SessionApp /> : <p className="muted small-text" role="status">正在恢复页面…</p>}</WorkspaceSessionContext.Provider>} />
+      renderPane={(pane, active, visible) => <WorkspaceSessionContext.Provider key={pane.id} value={{ pane, active, visible, sidebarHost, commandHost, owned: ownerPanes.some(item => item.id === pane.id), isTransferring: () => moving.current.has(pane.id) || ((current.current.transfers || []) as Transfer[]).some(item => item.paneId === pane.id), closing, initialDraft: drafts[pane.id] || {}, managerSnapshot, tasks, acceptSnapshot, register, openDetail, openHistory, openOperation: (modal, draft, title, skillId) => openOperation(modal, { ...draft, originPaneId: pane.id }, title, skillId, active, pane.id), updateNavigation, goHome, closePane, focusPane, requestStorageRestart }}>{Object.prototype.hasOwnProperty.call(drafts, pane.id) ? <SessionApp /> : <p className="muted small-text" role="status">正在恢复页面…</p>}</WorkspaceSessionContext.Provider>} />
     {showHelp && <aside className="workspace-help" aria-label="快捷键说明"><button className="icon-button" onClick={() => setShowHelp(false)} aria-label="关闭快捷键说明">×</button><strong>快捷操作</strong><p>Ctrl＋Tab／Ctrl＋Shift＋Tab：切换标签</p><p>Ctrl＋W：关闭当前业务标签</p><p>Ctrl＋滚轮：缩放界面；Ctrl＋0：恢复 100%</p><p>Ctrl＋Z：撤销分类与收藏；输入框内优先撤销文字</p><p>左右分栏：工作台在左，当前业务页在右；拖动中间边界调整宽度，双击复位。</p><p>拖动标签排序，拖出窗口可独立显示。</p><p>关闭界面后，正在执行的任务继续运行；完全退出会保存状态并停止管理器自有服务。</p><div className="form-actions"><button className="button" onClick={() => void closeWindow('windows', true)}>关闭全部界面</button><button className="button" onClick={() => void closeWindow('quit', true)}>完全退出管理器</button></div></aside>}
   </div>;
 }

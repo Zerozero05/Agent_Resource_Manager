@@ -2525,7 +2525,8 @@ fn preview_push(m: &mut Manager, req: &Value) -> Result<Value, String> {
             );
         }
     }
-    let mut warnings:Vec<String>=vec!["Only the selected files are changed. Omitted remote README and management files remain untouched.".into()];
+    let mut warnings =
+        vec!["只提交选中的文件。未选中的远端 README 和管理文件保持原样。".to_string()];
     if req["trimOptional"] != false {
         if let Err(error) = local::minimal_runtime_for_skill(&skill, &root, &expected) {
             warnings.push(format!(

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
-export type LayoutPreferences = { uiZoom?: number; sidebarWidth?: number; sidebarCollapsed?: boolean };
+export type SidebarPreferences = { categoryPanelCollapsed?: boolean; sidebarItems?: string[]; pinnedEntries?: string[] };
+export type LayoutPreferences = SidebarPreferences & { uiZoom?: number; sidebarWidth?: number; sidebarCollapsed?: boolean };
 
 // Display interactions stay responsive while a network operation holds the manager.
 // Merge repeated changes, then send only the latest values once that operation ends.

@@ -172,3 +172,15 @@ test('navigation reuses a complete list and reconciles an intervening invalidati
   assert(cache.getSnapshot().stale);
   assert.equal(cache.getSnapshot().resources[0].id, 'new');
 });
+
+test('pins and session recents rank present resource entry points once, ahead of commands without executing actions', () => {
+  const options = { categories: [{ id: 'c', name: '论文研究' }], pinned: ['tool:gone', 'category:c', 'skill:one'], recent: ['skill:one', 'tool:two'] };
+  const commands = buildCommands([{ id: 'one', name: 'paper', categoryId: 'c' }], [{ ...tool('two'), actions: [registeredAction] }], options);
+  assert.deepEqual(commands.slice(0, 3).map(item => item.id), ['category:c', 'skill:one:docs', 'tool:two']);
+  assert.equal(new Set(commands.map(command => command.id)).size, commands.length);
+  assert(!commands.some(command => command.id === 'tool:gone'));
+  assert.deepEqual(queryCommands(commands, '论文研究').map(command => command.id), ['category:c', 'skill:one:docs', 'skill:one:files']);
+  assert(!commands.some(command => command.target.kind === 'create-category'));
+  assert(buildCommands([], [], { canCreateCategory: true }).some(command => command.target.kind === 'create-category'));
+  assert(!buildCommands([], [], { canCreateCategory: true, readOnly: true }).some(command => command.target.kind === 'create-category'));
+});

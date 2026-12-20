@@ -29,7 +29,7 @@ export function shortcutHelpBounds(...rects: readonly ShortcutHelpRect[]): Short
   };
 }
 
-export function shortcutHelpPlacement(anchor: ShortcutHelpRect, bounds: ShortcutHelpRect, preferredWidth: number, naturalHeight: number) {
+export function shortcutHelpPlacement(anchor: ShortcutHelpRect, bounds: ShortcutHelpRect, preferredWidth: number, naturalHeight: number, headerActions?: ShortcutHelpRect) {
   const margin = 8, gap = 6;
   const availableWidth = bounds.right - bounds.left - margin * 2;
   const availableHeight = bounds.bottom - bounds.top - margin * 2;
@@ -40,6 +40,16 @@ export function shortcutHelpPlacement(anchor: ShortcutHelpRect, bounds: Shortcut
   const above = Math.max(0, anchor.top - gap - bounds.top - margin);
   const side = naturalHeight <= below || below >= above ? 'below' : 'above';
   const maxHeight = Math.max(0, side === 'below' ? below : above);
+  // At high zoom, a short strip above the trigger can show only the heading.
+  // Use the free column to its left when it can fit the keyboard descriptions.
+  const rightLimit = headerActions && headerActions.bottom > bounds.top && headerActions.left > bounds.left
+    ? Math.min(anchor.left, headerActions.left) : anchor.left;
+  const besideWidth = Math.min(preferredWidth, rightLimit - bounds.left - margin - gap);
+  if (maxHeight < Math.min(naturalHeight, preferredWidth * 0.55) && besideWidth >= preferredWidth * 0.65) {
+    const height = Math.min(naturalHeight, availableHeight);
+    const top = Math.max(bounds.top + margin, Math.min(anchor.top, bounds.bottom - margin - height));
+    return { left: bounds.left + margin, top, width: besideWidth, maxHeight: availableHeight, side: 'beside' };
+  }
   if (!maxHeight) return null;
   const height = Math.min(naturalHeight, maxHeight);
   const top = Math.max(bounds.top + margin, Math.min(side === 'below' ? anchor.bottom + gap : anchor.top - gap - height, bounds.bottom - height - margin));

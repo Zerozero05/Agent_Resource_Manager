@@ -130,7 +130,8 @@ test('the closed sidebar counts tasks without reading sort keys or computing rec
   const tasks = ['one', 'two'].map(id => ({ ...task(id), get createdAt() { reads++; return '2026-10-30T00:00:00Z'; } }));
   const fixture = summaryFixture(tasks);
   await fixture.render();
-  assert.equal(summaryTrigger().querySelector('small')?.textContent, '2');
+  assert.equal(summaryTrigger().querySelector('small'), null, 'finished tasks do not look like pending work');
+  assert.match(summaryTrigger().title, /共 2 条/);
   assert.equal(reads, 0);
   await clickElement(summaryTrigger());
   assert.ok(reads > 0);

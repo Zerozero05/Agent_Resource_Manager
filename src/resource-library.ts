@@ -72,7 +72,7 @@ export function resourceLibraryDraft(value?: Partial<ResourceLibraryDraft>): Res
   return {
     query: typeof value?.query === 'string' ? value.query : '',
     kind: value?.kind === 'skills' || value?.kind === 'tools' ? value.kind : 'all',
-    category: typeof value?.category === 'string' ? value.category : 'all', attention: value?.attention === true,
+    category: value?.kind !== 'tools' && typeof value?.category === 'string' ? value.category : 'all', attention: value?.attention === true,
     page: Number.isInteger(page) && page > 0 ? page : 1,
     pageSize: value?.pageSize === 50 || value?.pageSize === 100 ? value.pageSize : 20,
     refresh: Number.isSafeInteger(refresh) ? refresh : 0,

@@ -6,8 +6,8 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type { Components } from 'react-markdown';
 import packageInfo from '../package.json';
-import { comparisonScope, createLibrarySearch, reviewStatus, changeReason, needsAttention, skillErrorSummary, githubFolderUrl, libraryCounts, libraryNavigationCounts, libraryStatusOptions, statusFilterLabel, paginateLibrary, queryLibrary, rangeSelection, selectionForDrag, statusExplanation, type LibrarySearchCache, type LibraryStatusFilter } from './library';
-import { usePreferenceQueue, type LayoutPreferences } from './usePreferenceQueue';
+import { comparisonScope, createLibrarySearch, filterLibraryStatus, reviewStatus, changeReason, needsAttention, skillErrorSummary, suggestedLocalDirectory, githubFolderUrl, libraryCounts, libraryNavigationCounts, libraryStatusOptions, statusFilterLabel, paginateLibrary, queryLibrary, rangeSelection, selectionForDrag, statusExplanation, type LibrarySearchCache, type LibraryStatusFilter } from './library';
+import { usePreferenceQueue, type LayoutPreferences, type SidebarPreferences } from './usePreferenceQueue';
 import { libraryMode as normalizeLibraryMode, type LibraryMode } from './library';
 import { LibraryCards } from './LibraryCards';
 import { SkillClientLinks } from './SkillClientLinks';
@@ -24,7 +24,7 @@ import type { SceneDraft } from './SceneControls';
 import { managementDataCache, type ManagementAction, type ManagementData, type SkillViewFilters, type ToolViewFilters } from './management-data';
 import './management-data.css';
 import { CategoryChip, CategoryColorPicker } from './CategoryColor';
-import { categoryColors, nextCategoryColor, isCategoryColor, type Category, type CategoryColor } from './categories';
+import { categoryColors, nextCategoryColor, isCategoryColor, reorderedCategoryIds, type Category, type CategoryColor } from './categories';
 import { FloatingMenu, type OpenMenu } from './FloatingMenu';
 import { RuntimeChecks } from './RuntimeChecks';
 import { hasRuntimeAttention, requiredExportPaths, runtimeAttentionCount, type RuntimeIssue } from './runtime';
@@ -61,6 +61,7 @@ import { isStaleReadSnapshot } from './snapshot-clock';
 import { AppearanceControls } from './AppearanceControls';
 import { BackupPlanConsent, useBackupConsent, type SkillBackupPlan } from './BackupPlanConsent';
 import { CommandPalette } from './CommandPalette';
+import { recentResources } from './recent';
 import { buildCommands, resourceCommandCatalogue, type Command } from './commands';
 import type { Resource } from './resources';
 import type { ResourcePanelDraft } from './resource-panel-state';
@@ -75,7 +76,7 @@ import {
   LayoutGrid, LayoutPanelLeft, Link2, List, LoaderCircle, LockKeyhole, Monitor, Plus, RefreshCw, Search, Settings2,
   ShieldCheck, SlidersHorizontal, Unlink, Upload, X, GripVertical, Undo2, Star,
 } from 'lucide-react';
-import { CategoryPanel, MainNavigation, type NavigationActions, type View } from './LibraryNavigation';
+import { CategoryPanel, MainNavigation, SidebarOptions, type NavigationActions, type View } from './LibraryNavigation';
 
 const MarkdownRenderer = lazy(() => import('./MarkdownRenderer'));
 const SkillInformation = lazy(() => import('./SkillInformation').then(module => ({ default: module.SkillInformation })));
@@ -118,7 +119,8 @@ type Skill = {
 };
 type Source = { id: string; repo: string; branch?: string; commit?: string; private?: boolean; lastChecked?: string; error?: string; roots?: string[]; rootsInferred?: boolean };
 type Connection = ClientConnection & { discovered?: boolean };
-type Snapshot = { startup?: { basicMode?: boolean }; localRoots?: LocalRoot[]; ignoredLocalPaths?: string[]; checkMode?: 'auto' | 'manual'; checkSummary?: CheckSummary; stateRevision?: number; managementRevision?: number; readGeneration?: number | null; skills: Skill[]; sources: Source[]; connections: Connection[]; settings: Partial<Appearance> & { checkIntervalMinutes?: number; editorPath?: string; recoveryMessages?: string[]; uiTheme?: UiTheme; uiZoom?: number; uiFontSize?: number; libraryMode?: LibraryMode; libraryPageSize?: LibraryPageSize; librarySort?: LibrarySort; categories?: Category[]; sidebarWidth?: number; sidebarCollapsed?: boolean }; dataDir?: string; managementUndo?: ManagementHistoryEntry; managementRedo?: ManagementHistoryEntry; maintenance?: MaintenanceState };
+const NO_PINS: string[] = [];
+type Snapshot = { startup?: { basicMode?: boolean }; localRoots?: LocalRoot[]; ignoredLocalPaths?: string[]; checkMode?: 'auto' | 'manual'; checkSummary?: CheckSummary; stateRevision?: number; managementRevision?: number; readGeneration?: number | null; skills: Skill[]; sources: Source[]; connections: Connection[]; settings: Partial<Appearance> & SidebarPreferences & { checkIntervalMinutes?: number; editorPath?: string; recoveryMessages?: string[]; uiTheme?: UiTheme; uiZoom?: number; uiFontSize?: number; libraryMode?: LibraryMode; libraryPageSize?: LibraryPageSize; librarySort?: LibrarySort; categories?: Category[]; sidebarWidth?: number; sidebarCollapsed?: boolean }; dataDir?: string; managementUndo?: ManagementHistoryEntry; managementRedo?: ManagementHistoryEntry; maintenance?: MaintenanceState };
 type FileEntry = { path: string; size?: number; hash?: string; runtime?: boolean; missing?: boolean; localAvailable?: boolean; remoteAvailable?: boolean; localHash?: string; remoteHash?: string; contentDifferent?: boolean };
 type FileResult = { runtimeFiles?: string[]; runtimeConfirmationKind?: string; runtimeAudit?: { status: string; checkedAt?: string; canAutoConfirm?: boolean }; externalDependencies?: ExternalDependency[]; files: FileEntry[]; runtimeConfirmed: boolean; requiredFiles?: string[]; exportRequiredFiles?: string[]; exportError?: string | null; optionalFiles?: string[]; requiredReasons?: Record<string, string>; suggestedFiles?: string[]; warnings?: string[]; issues?: RuntimeIssue[]; remoteStatus?: 'ok' | 'error' | 'not_linked'; remoteError?: string; remoteCommit?: string; remoteCheckedAt?: string };
 type DocumentResult = { commit?: string | null; readGeneration?: number | null; localFingerprint?: string; markdown: string; frontmatterEnd?: number | null; documentPath?: string; basePath?: string; baseUrl?: string; source?: string; checkedAt?: string; private?: boolean };
@@ -353,6 +355,14 @@ function RowActions({ skill, events, expanded }: RowControls) {
     aria-haspopup="menu" aria-expanded={expanded} onClick={open} onKeyDown={open}>操作{rowIcons.menu}</Button>;
 }
 
+function RepositoryLabel({ repo, path }: { repo: string; path?: string | null }) {
+  const start = repo.lastIndexOf('/') + 1;
+  return <span className="skill-source-path"><bdi>
+    <span className="source-owner">{repo.slice(0, start)}</span>{repo.slice(start)}
+    {path && <span className="source-subpath">/{path}</span>}
+  </bdi></span>;
+}
+
 const SkillTableRow = memo(function SkillTableRow({ skill, current, checked, busy, showCategory, category, color, entries, actionsOpen, clientsOpen, events }: {
   skill: Skill; current: boolean; checked: boolean; busy: boolean;
   showCategory: boolean; category?: Category; color?: CategoryColor; entries?: SkillClientEntry[];
@@ -369,7 +379,7 @@ const SkillTableRow = memo(function SkillTableRow({ skill, current, checked, bus
       <div className="skill-name-heading"><button className="skill-name-button" title={skillName(skill)} onClick={() => events.current.openDetail(skill)}>{skill.readOnly ? rowIcons.locked : rowIcons.file}<strong>{skillName(skill)}</strong></button><button className={`icon-button favorite-button ${skill.favorite ? 'is-favorite' : ''}`} draggable={false} aria-label={`${skill.favorite ? '取消收藏' : '收藏'} ${skillName(skill)}`} aria-pressed={!!skill.favorite} title={skill.favorite ? '取消收藏；原分类保持不变' : '收藏此 Skill'} disabled={busy} onClick={event => { event.stopPropagation(); void events.current.toggleFavorite(skill); }}>{skill.favorite ? rowIcons.favorite : rowIcons.star}</button></div>
       <div className="skill-list-caption">{skill.categoryId && showCategory && <CategoryChip category={category} color={color} className="table-category-chip" />}<span className="skill-table-description" title={skill.description || undefined}>{skill.description || ''}</span></div>
     </td>
-    <td className="skill-source-cell"><div className="skill-source-links">{skill.repo && <button className="source-path-link" draggable={false} title={remoteDirectoryUrl(skill)} onClick={event => { event.stopPropagation(); void events.current.external(remoteDirectoryUrl(skill)); }}>{rowIcons.repo}<span className="skill-source-path"><bdi>{skill.repo}{skill.remotePath ? `/${skill.remotePath}` : ''}</bdi></span>{skill.private && <LockKeyhole size={10} />}</button>}{skill.localPath && <button className={`source-path-link local-source-link ${skill.repo ? 'is-icon' : ''}`} draggable={false} title={skill.localPath} aria-label="打开本地文件夹" aria-description={skill.localPath} disabled={busy} onClick={event => { event.stopPropagation(); void events.current.openFolder(skill); }}>{rowIcons.folder}{!skill.repo && <span className="skill-source-path"><bdi>{skill.localPath}</bdi></span>}</button>}{!skill.repo && !skill.localPath && <span className="muted">未知来源</span>}</div><RowClients skill={skill} events={events} entries={entries} expanded={clientsOpen} /></td>
+    <td className="skill-source-cell"><div className="skill-source-links">{skill.repo && <button className="source-path-link" draggable={false} title={remoteDirectoryUrl(skill)} aria-label={`打开 GitHub 目录 ${skill.repo}${skill.remotePath ? '/' + skill.remotePath : ''}`} onClick={event => { event.stopPropagation(); void events.current.external(remoteDirectoryUrl(skill)); }}>{rowIcons.repo}<RepositoryLabel repo={skill.repo} path={skill.remotePath} />{skill.private && <LockKeyhole size={10} />}</button>}{skill.localPath && <button className={`source-path-link local-source-link ${skill.repo ? 'is-icon' : ''}`} draggable={false} title={skill.localPath} aria-label="打开本地文件夹" aria-description={skill.localPath} disabled={busy} onClick={event => { event.stopPropagation(); void events.current.openFolder(skill); }}>{rowIcons.folder}{!skill.repo && <span className="skill-source-path"><bdi>{skill.localPath}</bdi></span>}</button>}{!skill.repo && !skill.localPath && <span className="muted">未知来源</span>}</div><RowClients skill={skill} events={events} entries={entries} expanded={clientsOpen} /></td>
     <td className="skill-status-cell">
       {hasNotice ? <button type="button" className="skill-status-link"
         aria-label={`${skillName(skill)}，${status.label}，查看${sourceNotice ? '来源' : '文件'}`}
@@ -462,6 +472,8 @@ export default function SessionApp() {
   const [libraryPage, setLibraryPage] = useState(seed('libraryPage', 1));
   const [statusFilter, setStatusFilter] = useState<LibraryStatusFilter>(seed('statusFilter', 'all'));
   const [categoryFilter, setCategoryFilter] = useState(seed('categoryFilter', 'all'));
+  const [libraryPanel, setLibraryPanel] = useState<'filter' | 'view' | null>(null);
+  const controlsId = useId();
   const [categoryName, setCategoryName] = useState(seed('categoryName', ''));
   const [categoryDraftColor, setCategoryDraftColor] = useState<CategoryColor>(() => { const saved = seed('categoryDraftColor', undefined); return isCategoryColor(saved) ? saved : 'blue'; });
   const [categoryUndo, setCategoryUndo] = useState<{ skillId: string; categoryId: string | null }[] | null>(null);
@@ -471,12 +483,13 @@ export default function SessionApp() {
   const [dragCategoryId, setDragCategoryId] = useState<string | null>(null);
   const [categoryOrderTarget, setCategoryOrderTarget] = useState<{ id: string; position: 'before' | 'after' } | null>(null);
   const [dropCategory, setDropCategory] = useState<string | null>(null);
+  const [sidebarEdits, setSidebarEdits] = useState<SidebarPreferences>({});
   const [sidebarWidth, setSidebarWidth] = useState(224);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarFlyout, setSidebarFlyout] = useState(false);
   const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
   const [resizingSidebar, setResizingSidebar] = useState(false);
-  const [zoomFeedback, setZoomFeedback] = useState('');
+  const [layoutFeedback, setLayoutFeedback] = useState('');
   const [layoutError, setLayoutError] = useState('');
   const sidebarRef = useRef<HTMLElement>(null);
   const dragCategoryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -542,7 +555,10 @@ export default function SessionApp() {
     return result;
   }, [runTask, pane.id]);
   useEffect(() => { if (state.stateRevision !== undefined) resourceCommandCatalogue.invalidate(state.stateRevision); }, [state.stateRevision]);
-  const getPaletteCommands = useCallback(() => buildCommands(displaySkills, resourceCatalogue.resources, { readOnly: basicMode }), [displaySkills, resourceCatalogue.resources, basicMode]);
+  const pins = sidebarEdits.pinnedEntries ?? state.settings.pinnedEntries ?? NO_PINS;
+  const getPaletteCommands = useCallback(() => buildCommands(displaySkills, resourceCatalogue.resources, {
+    readOnly: basicMode, canCreateCategory: isHome && session.owned && !session.closing, categories: state.settings.categories, pinned: pins, recent: recentResources.snapshot(),
+  }), [displaySkills, resourceCatalogue.resources, basicMode, isHome, session.owned, session.closing, state.settings.categories, pins]);
   const managementAction = useCallback<ManagementAction>(async (label, action, args) => {
     const result = await runTask<ManagementData>(label, action, args, { paneId: pane.id });
     managementDataCache.accept(result);
@@ -575,6 +591,10 @@ export default function SessionApp() {
           setCommandResourceAction({ id: target.actionId, revision: target.expectedRevision });
         } else setCommandResourceAction(null);
         setLocalView('tools'); setCommandResourceId(target.id); setCommandResourceRequest(value => value + 1);
+      }
+      if (target?.kind === 'category' && stateRef.current.settings.categories?.some(category => category.id === target.id)) {
+        setLocalView('skills'); setCategoryFilter(target.id); setLibraryPage(1); setCheckedSkills([]);
+        clearLibraryFilters();
       }
       if (target?.kind === 'settings' && isSettingsSection(target.section)) { setLocalView('settings'); setSettingsSection(target.section); setCommandSetting(target.section); }
     };
@@ -828,40 +848,75 @@ export default function SessionApp() {
     }
   }, [notify]);
   const basicModeRef = useRef(basicMode); basicModeRef.current = basicMode;
+  function finishSidebarEdit(patch: LayoutPreferences) {
+    setSidebarEdits(previous => {
+      const next = { ...previous };
+      let changed = false;
+      for (const key of Object.keys(previous) as (keyof SidebarPreferences)[]) {
+        if (previous[key] === patch[key]) { delete next[key]; changed = true; }
+      }
+      return changed ? next : previous;
+    });
+  }
   const { queue: queueStoredLayout, flush: flushStoredLayout } = usePreferenceQueue<Snapshot>({
     save: patch => request<Snapshot>('set_settings', { settings: patch }),
     isBusy: () => running.current,
-    onSaved: (_patch, result) => { snapshot(result); setLayoutError(''); },
+    onSaved: (patch, result) => {
+      snapshot(result); finishSidebarEdit(patch); setLayoutError('');
+      if (patch.pinnedEntries && patch.pinnedEntries === sidebarEdits.pinnedEntries) {
+        const added = patch.pinnedEntries.find(id => !state.settings.pinnedEntries?.includes(id));
+        if (added) setLayoutFeedback(added.startsWith('category:') ? '已置顶分类' : '已置顶到总览');
+        else if (patch.pinnedEntries.length < (state.settings.pinnedEntries?.length ?? 0)) setLayoutFeedback('已取消置顶');
+      }
+    },
     onFailed: (patch, error) => {
+      finishSidebarEdit(patch);
       const saved = stateRef.current.settings;
       if ('uiZoom' in patch) { const restored = displayNumber(saved.uiZoom, 100, 80, 160); setUiZoom(restored); setZoomInput(String(restored)); }
       if ('sidebarWidth' in patch && !resizeStart.current) setSidebarWidth(displayNumber(saved.sidebarWidth, 224, 200, 420));
       if ('sidebarCollapsed' in patch) setSidebarCollapsed(saved.sidebarCollapsed === true);
       const message = `界面设置保存失败${resizeStart.current ? '，拖动结束后将重新保存宽度' : '，未保存的调整已恢复'}：${errText(error)}`;
-      notify('error', message); setLayoutError(message);
+      setLayoutFeedback('');
+      if (isHome) setLayoutError(message);
+      else notify('error', message);
     },
   });
   const queueLayout = useCallback((patch: LayoutPreferences) => { if (!basicModeRef.current) queueStoredLayout(patch); }, [queueStoredLayout]);
+  function changeSidebar(patch: SidebarPreferences) {
+    setSidebarEdits(prev => ({ ...prev, ...patch }));
+    queueLayout(patch);
+  }
+  const sidebarOrder = sidebarEdits.sidebarItems ?? state.settings.sidebarItems;
+  const categoriesCollapsed = sidebarEdits.categoryPanelCollapsed ?? state.settings.categoryPanelCollapsed ?? false;
+  function togglePin(key: string) {
+    if (basicMode || !session.owned || session.closing) return;
+    const remove = pins.includes(key);
+    if (!remove && pins.length >= 24) { notify('info', '已置顶 24 项，请先取消一项置顶。'); return; }
+    changeSidebar({ pinnedEntries: remove ? pins.filter(id => id !== key) : [key, ...pins] });
+  }
   const flushLayout = useCallback(() => basicModeRef.current ? Promise.resolve(true) : flushStoredLayout(), [flushStoredLayout]);
   currentLayout.current = { zoom: uiZoom, width: sidebarWidth, collapsed: sidebarCollapsed };
   const effectiveWidth = viewportWidth / (uiZoom / 100);
   const compactSidebar = sidebarCollapsed || effectiveWidth < 720;
   const expandedSidebarWidth = Math.min(sidebarWidth, Math.max(200, effectiveWidth - 520));
   useEffect(() => { if (compactSidebar && resizeStart.current) cancelSidebarResize(); }, [compactSidebar]);
-  useEffect(() => sessionRef.current.register(pane.id, { capture: () => captureRef.current(), captureNavigation: () => captureNavigationRef.current(), flush: async () => { await Promise.all([...registrationAcks.current]); try { await exportFlushRef.current?.(); } catch (cause) { setLayoutError(errText(cause)); return false; } return flushLayout(); }, sidebar: isHome ? { expanded: !compactSidebar || sidebarFlyout, toggle: () => { if (sessionRef.current.closing) return; if (effectiveWidth < 720) setSidebarFlyout(value => !value); else toggleSidebar(); } } : undefined }), [pane.id, flushLayout, isHome, compactSidebar, sidebarFlyout, effectiveWidth, sidebarCollapsed, queueLayout]);
+  const auditRef = useRef(auditSkills);
+  auditRef.current = auditSkills;
+  const canAudit = isHome && ready && !basicMode && state.skills.length > 0 && session.owned && !session.closing && !modal;
+  useEffect(() => sessionRef.current.register(pane.id, { capture: () => captureRef.current(), captureNavigation: () => captureNavigationRef.current(), flush: async () => { await Promise.all([...registrationAcks.current]); try { await exportFlushRef.current?.(); } catch (cause) { setLayoutError(errText(cause)); return false; } return flushLayout(); }, sidebar: isHome ? { audit: canAudit ? () => void auditRef.current() : undefined, expanded: !compactSidebar || sidebarFlyout, toggle: () => { if (sessionRef.current.closing) return; if (effectiveWidth < 720) setSidebarFlyout(value => !value); else toggleSidebar(); } } : undefined }), [pane.id, flushLayout, isHome, canAudit, compactSidebar, sidebarFlyout, effectiveWidth, sidebarCollapsed, queueLayout]);
   useEffect(() => { const resize = () => setViewportWidth(window.innerWidth); window.addEventListener('resize', resize); return () => window.removeEventListener('resize', resize); }, []);
   useEffect(() => {
-    if (!zoomFeedback) return;
-    const timer = window.setTimeout(() => setZoomFeedback(''), 1500);
+    if (!layoutFeedback) return;
+    const timer = window.setTimeout(() => setLayoutFeedback(''), 1500);
     return () => window.clearTimeout(timer);
-  }, [zoomFeedback, uiZoom]);
+  }, [layoutFeedback, uiZoom]);
   useEffect(() => {
     const adjust = (value: number) => {
       if (!editorInitialized.current) return;
       if (!isHome || sessionRef.current.closing) return;
       const zoom = displayNumber(value, 100, 80, 160);
       currentLayout.current.zoom = zoom;
-      setUiZoom(zoom); setZoomInput(String(zoom)); queueLayout({ uiZoom: zoom }); setZoomFeedback(`界面缩放 ${zoom}%`);
+      setUiZoom(zoom); setZoomInput(String(zoom)); queueLayout({ uiZoom: zoom }); setLayoutFeedback(`界面缩放 ${zoom}%`);
     };
     const wheel = (event: WheelEvent) => { if (!isHome || !event.ctrlKey || event.defaultPrevented || sessionRef.current.closing) return; event.preventDefault(); if (event.deltaY) adjust(currentLayout.current.zoom + (event.deltaY < 0 ? 5 : -5)); };
     const keys = (event: KeyboardEvent) => {
@@ -969,7 +1024,8 @@ export default function SessionApp() {
   const homeSkills = isHome ? state.skills : EMPTY.skills;
   const libraryConnections = isHome && (view === 'resources' || view === 'skills' && libraryMode !== 'details') ? state.connections : EMPTY.connections;
   const navigationCounts = useMemo(() => libraryNavigationCounts(homeSkills), [homeSkills]);
-  const libraryTotals = useMemo(() => libraryCounts(homeSkills, isHome ? state.sources : EMPTY.sources), [homeSkills, isHome, state.sources]);
+  const showLibraryOptions = isHome && view === 'skills' && libraryPanel === 'view';
+  const libraryTotals = useMemo(() => showLibraryOptions ? libraryCounts(homeSkills, state.sources) : null, [showLibraryOptions, homeSkills, state.sources]);
   const categories = state.settings.categories || [];
   const resolvedCategoryColors = useMemo(() => categoryColors(categories), [categories]);
   const categoryTitle = categoryFilter === 'all' ? '全部 Skills' : categoryFilter === 'favorites' ? '收藏' : categoryFilter === 'uncategorized' ? '未分类' : categories.find(category => category.id === categoryFilter)?.name || '分类已不存在';
@@ -983,12 +1039,14 @@ export default function SessionApp() {
   const categoryTotal = navigationCounts.categories.get(categoryFilter) ?? 0;
   const libraryQueryKey = JSON.stringify([query, filter, statusFilter, librarySort, libraryPageSize, categoryFilter, readingRefresh]);
   const searchTextCache = useMemo<LibrarySearchCache>(() => new Map(), []);
-  const searchLibrary = useMemo(() => createLibrarySearch(librarySkills, searchTextCache), [librarySkills, searchTextCache]);
+  // Sort once per inventory or order change. A search only needs to filter this order.
+  const orderedSkills = useMemo(() => queryLibrary(librarySkills, { sort: librarySort }), [librarySkills, librarySort]);
+  const searchLibrary = useMemo(() => createLibrarySearch(orderedSkills, searchTextCache), [orderedSkills, searchTextCache]);
   const matchingDomain = useMemo(() => searchLibrary({ query, sourceFilter: filter, categoryFilter }), [searchLibrary, query, filter, categoryFilter]);
-  const candidates = useMemo(() => queryLibrary(matchingDomain, { statusFilter, sort: librarySort }), [matchingDomain, statusFilter, librarySort]);
-  const statusOptions = useMemo(() => isHome && view === 'skills'
+  const candidates = useMemo(() => filterLibraryStatus(matchingDomain, statusFilter), [matchingDomain, statusFilter]);
+  const statusOptions = useMemo(() => isHome && view === 'skills' && libraryPanel === 'filter'
     ? libraryStatusOptions(matchingDomain, { statusFilter }) : [],
-  [isHome, view, matchingDomain, statusFilter]);
+  [isHome, view, libraryPanel, matchingDomain, statusFilter]);
   const candidateIds = useMemo(() => candidates.map(skill => skill.id), [candidates]);
   const reading = useMemo(() => reconcileLibraryReading(readingRef.current, libraryById, candidateIds, libraryQueryKey), [libraryById, candidateIds, libraryQueryKey]);
   useLayoutEffect(() => {
@@ -1010,6 +1068,9 @@ export default function SessionApp() {
   const libraryResult = useMemo(() => paginateLibrary(matching, libraryPage, libraryPageSize), [matching, libraryPage, libraryPageSize]);
   const libraryFacetActive = filter !== 'all' || statusFilter !== 'all';
   const libraryNoMatches = ready && categoryTotal > 0 && matching.length === 0;
+  const hasSkills = ready && state.skills.length > 0;
+  const hasLocalSources = Boolean(state.localRoots?.length || state.ignoredLocalPaths?.length);
+  const configuredLibrary = hasLocalSources || state.sources.length > 0;
   const pageSkillIds = useMemo(() => libraryResult.items.map(skill => skill.id), [libraryResult.items]);
   const visibleChecked = checkedSkills.filter(id => pageSkillIds.includes(id));
   const detailVisible = pane.kind === 'detail' ? visited : isHome && view === 'skills' && libraryMode === 'details' && pageSkillIds.includes(selectedId);
@@ -1048,9 +1109,14 @@ export default function SessionApp() {
   exportFlushRef.current = exportSelectionEnabled ? exportSelection.flush : undefined;
   const exportPlanState = useExportPlan({ skillId: exportSkillContext?.id, selectedIds: exportSelection.selectedIds, enabled: exportSelectionEnabled && !!exportSelection.draft && exportView, cacheable: state.readGeneration != null, contentKey: exportSkillContext ? `${state.readGeneration}:${inventoryStamp(exportSkillContext)}:${inventoryRefresh}` : '', remoteCommit: selected?.id === exportSkillContext?.id ? files?.remoteCommit : undefined });
   const exportPlan = exportPlanState.plan;
-  const exportResources = (exportPlan?.resources || []).map(resource => !['required', 'generated'].includes(resource.group) ? { ...resource, included: exportSelection.selectedIds.includes(resource.id) } : resource);
-  const extraFiles = exportSelection.selectedIds.filter(id => id.startsWith('file:')).map(id => id.slice(5));
-  const selectedExternalIds = exportResources.filter(resource => resource.group === 'optional_external' && resource.included).flatMap(resource => resource.referenceIds);
+  const exportResources = useMemo(() => {
+    const included = new Set(exportSelection.selectedIds);
+    return (exportPlan?.resources || []).map(resource => !['required', 'generated'].includes(resource.group)
+      ? { ...resource, included: included.has(resource.id) } : resource);
+  }, [exportPlan, exportSelection.selectedIds]);
+  const extraFiles = useMemo(() => exportSelection.selectedIds.filter(id => id.startsWith('file:')).map(id => id.slice(5)), [exportSelection.selectedIds]);
+  const selectedExternalIds = useMemo(() => exportResources.filter(resource => resource.group === 'optional_external' && resource.included)
+    .flatMap(resource => resource.referenceIds), [exportResources]);
   function toggleExport(id: string, included: boolean) { void exportSelection.toggle(id, included).catch(cause => notify('error', errText(cause))); }
   function setExportChoices(ids: string[]) { void exportSelection.set(ids).catch(cause => notify('error', errText(cause))); }
   async function recoverExport() {
@@ -1127,6 +1193,7 @@ export default function SessionApp() {
     if (Date.now() < dragSuppressedUntil.current) return;
     sessionRef.current.openDetail(skill, section);
   }
+  function openSources() { setSettingsSection('github'); setCommandSetting('github-sources'); setView('settings'); }
   function clearLibraryFilters() { setQuery(''); setFilter('all'); setStatusFilter('all'); }
   function selectCategory(id: string) { closeFloatingMenu(); setCategoryFilter(id); setLibraryPage(1); setCheckedSkills([]); setView('skills'); setSidebarFlyout(false); if (!sessionRef.current.active) sessionRef.current.goHome('skills'); }
   function editCategory(category?: Category) { setCategoryName(category?.name || ''); setCategoryDraftColor(category ? resolvedCategoryColors.get(category.id) || 'blue' : nextCategoryColor(resolvedCategoryColors.values())); setModal({ kind: 'category', category }); }
@@ -1142,15 +1209,14 @@ export default function SessionApp() {
     const result = await perform<Snapshot>('正在移除分类', 'delete_category', { categoryId: id }, '分类已移除，其中的 Skill 已转为未分类；原文件保持原位置。');
     if (result) { setModal(null); setCategoryUndo(null); if (categoryFilter === id) selectCategory('uncategorized'); }
   }
-  async function moveCategory(id: string, offset: number) {
-    const ids = categories.map(category => category.id); const index = ids.indexOf(id); const target = index + offset;
-    if (index < 0 || target < 0 || target >= ids.length) return;
-    [ids[index], ids[target]] = [ids[target], ids[index]];
-    await perform('正在调整分类顺序', 'reorder_categories', { categoryIds: ids });
+  async function moveCategory(id: string, target: string, after: boolean, peers: string[]) {
+    const categoryIds = reorderedCategoryIds(categories, peers, id, target, after);
+    if (categoryIds) await perform('正在调整分类顺序', 'reorder_categories', { categoryIds });
   }
   async function assignCategory(skillIds: string[], categoryId: string | null) {
     if (running.current) return;
-    const assignments = state.skills.filter(skill => skillIds.includes(skill.id) && (skill.categoryId || null) !== categoryId).map(skill => ({ skillId: skill.id, categoryId: skill.categoryId || null }));
+    const selected = new Set(skillIds);
+    const assignments = state.skills.filter(skill => selected.has(skill.id) && (skill.categoryId || null) !== categoryId).map(skill => ({ skillId: skill.id, categoryId: skill.categoryId || null }));
     if (!assignments.length) { setCategoryFeedback({ message: '所选 Skill 已在此分类，归属保持不变。' }); return; }
     const message = `已将 ${assignments.length} 项移入“${categories.find(item => item.id === categoryId)?.name || '未分类'}”。`;
     const result = await perform<Snapshot>('正在归类 Skill', 'assign_category', { skillIds: assignments.map(item => item.skillId), categoryId }, message, error => setCategoryFeedback({ message: `${error}；勾选和当前分类已保留，可重试。`, error: true }));
@@ -1186,23 +1252,19 @@ export default function SessionApp() {
     event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('application/x-skill-manager-category', category.id);
   }
   function endCategoryDrag() { setDragCategoryId(null); setCategoryOrderTarget(null); }
-  function overCategoryOrder(event: React.DragEvent, id: string) {
-    if (running.current || id === dragCategoryId || !event.dataTransfer.types.includes('application/x-skill-manager-category')) return;
+  function overCategoryOrder(event: React.DragEvent, id: string, peers: string[]) {
+    if (running.current || !dragCategoryId || !peers.includes(dragCategoryId) || id === dragCategoryId || !event.dataTransfer.types.includes('application/x-skill-manager-category')) return;
     event.preventDefault(); event.dataTransfer.dropEffect = 'move';
     const rect = event.currentTarget.getBoundingClientRect();
     setCategoryOrderTarget({ id, position: event.clientY < rect.top + rect.height / 2 ? 'before' : 'after' });
   }
-  async function dropCategoryOrder(event: React.DragEvent, id: string) {
+  async function dropCategoryOrder(event: React.DragEvent, id: string, peers: string[]) {
     if (!event.dataTransfer.types.includes('application/x-skill-manager-category')) return;
     event.preventDefault();
     const source = event.dataTransfer.getData('application/x-skill-manager-category');
     const rect = event.currentTarget.getBoundingClientRect(); const after = event.clientY >= rect.top + rect.height / 2;
-    const ids = categories.map(item => item.id).filter(item => item !== source);
-    const target = ids.indexOf(id);
     endCategoryDrag();
-    if (!categories.some(item => item.id === source) || source === id || target < 0) return;
-    ids.splice(target + (after ? 1 : 0), 0, source);
-    await perform('正在调整分类顺序', 'reorder_categories', { categoryIds: ids });
+    if (!running.current && source === dragCategoryId) await moveCategory(source, id, after, peers);
   }
   async function toggleFavorite(skill: Skill) {
     await perform('正在保存收藏', 'set_favorite', { skillId: skill.id, favorite: !skill.favorite }, skill.favorite ? '已取消收藏，原分类保持不变。' : '已收藏，可从左侧“收藏”快速访问。');
@@ -1288,6 +1350,7 @@ export default function SessionApp() {
     setTargetPath(''); setDestinationChoice(destinationDraft()); setRuntimeConsent(result.runtimeConfirmed); setModal({ kind: 'files', skill, operation: mode, result });
   }
   async function auditSkills() {
+    if (!canAudit || running.current || modalOpen.current || sessionRef.current.isTransferring()) return;
     const value = await perform<Snapshot & { auditSummary: AuditSummary }>('正在核对运行文件与比较基准', 'audit_skills');
     if (value?.auditSummary) setModal({ kind: 'audit', summary: value.auditSummary });
   }
@@ -1617,6 +1680,7 @@ export default function SessionApp() {
     const id = `skill-actions:${skill.id}`, label = `${skillName(skill)} 的操作`;
     menuToggle(event, { id, label, items: [
       { id: 'view', label: '查看详情', action: () => openDetail(skill) },
+      { id: 'pin', label: pins.includes('skill:' + skill.id) ? '取消置顶' : '置顶到总览', disabled: basicMode, action: () => togglePin('skill:' + skill.id) },
       ...(skill.localPath ? [{ id: 'edit', label: '编辑', title: `在外部编辑器中编辑 ${skillName(skill)}`,
         disabled: busy || skill.readOnly, action: () => void perform('正在打开编辑器', 'open_local', { skillId: skill.id }) }] : []),
       ...(skill.sourceId ? [{ id: 'transfer', label: skill.localPath ? '更新' : '下载', title: skill.localPath ? '先预览差异，再决定是否应用更新' : '选择运行文件并预览下载',
@@ -1638,11 +1702,16 @@ export default function SessionApp() {
   }
   const navigationHandlers: NavigationActions = {
     navigate(next) {
+      if (next === 'skills' && view === 'skills' && categoryFilter !== 'all' && sessionRef.current.active) {
+        selectCategory('all');
+        return;
+      }
       setView(next);
       setSidebarFlyout(false);
       if (!sessionRef.current.active) sessionRef.current.goHome(next);
     },
-    selectCategory, editCategory, moveCategory, menuToggle,
+    toggleCategories() { changeSidebar({ categoryPanelCollapsed: !categoriesCollapsed }); },
+    togglePin, selectCategory, editCategory, moveCategory, menuToggle,
     removeCategory(category) { setModal({ kind: 'delete-category', category }); },
     closeFlyout() { setSidebarFlyout(false); },
     startCategoryDrag, endCategoryDrag, overCategoryOrder, overCategory, dropCategoryOrder, dropIntoCategory,
@@ -2005,7 +2074,7 @@ export default function SessionApp() {
       <p className="muted small-text">按上传时的固定提交恢复当前缺失的文件；预览后出现同名本地文件会停止应用。恢复不属于 Ctrl＋Z 的分类与收藏范围。</p>
       {!modal.receipts.length ? <Empty title="还没有上传后精简记录" /> : modal.receipts.map(receipt => <div className="restore-receipt" key={receipt.id}><strong>{dateText(receipt.createdAt)}</strong><code>{receipt.commit}</code><ul>{receipt.files?.map(file => <li key={file.path}>{file.path}</li>)}</ul><Button disabled={busy} onClick={() => void previewRestore(modal.skill, receipt.id)}><Undo2 size={14} />预览恢复附件</Button></div>)}
     </ModalFrame>}
-    {modal?.kind === 'relocate-local' && <ModalFrame title="重新定位本地目录" subtitle={skillName(modal.skill)} onClose={closeModal} busy={false}><SkillRelocation key={modal.skill.id} skillId={modal.skill.id} oldPath={modal.skill.localPath || ''} initialDraft={skillRelocationDraft.current} onDraft={draft => { skillRelocationDraft.current = draft; }} readOnly={basicMode || !!modal.skill.readOnly || !session.owned || session.closing || session.isTransferring()} chooseDirectory={async () => { const path = await open({ directory: true, multiple: false, title: '选择这份 Skill 现在所在的目录' }); return typeof path === 'string' ? path : null; }} action={async <T,>(label: string, command: string, args: Record<string, unknown>): Promise<T> => { const result = await relationAction<T>(label, command, args); snapshot(result); return result; }} onApplied={() => { setModal(null); notify('success', '本地目录已重新定位，原有管理信息已保留。', modal.skill.id); }} onClose={closeModal} /></ModalFrame>}
+    {modal?.kind === 'relocate-local' && <ModalFrame title="重新定位本地目录" subtitle={skillName(modal.skill)} onClose={closeModal} busy={false}><SkillRelocation key={modal.skill.id} skillId={modal.skill.id} oldPath={modal.skill.localPath || ''} suggestion={suggestedLocalDirectory(modal.skill, state.skills)} initialDraft={skillRelocationDraft.current} onDraft={draft => { skillRelocationDraft.current = draft; }} readOnly={basicMode || !!modal.skill.readOnly || !session.owned || session.closing || session.isTransferring()} chooseDirectory={async () => { const path = await open({ directory: true, multiple: false, title: '选择这份 Skill 现在所在的目录' }); return typeof path === 'string' ? path : null; }} action={async <T,>(label: string, command: string, args: Record<string, unknown>): Promise<T> => { const result = await relationAction<T>(label, command, args); snapshot(result); return result; }} onApplied={() => { setModal(null); notify('success', '本地目录已重新定位，原有管理信息已保留。', modal.skill.id); }} onClose={closeModal} /></ModalFrame>}
     {modal?.kind === 'forget' && <ModalFrame title="移除管理记录" subtitle={skillName(modal.skill)} onClose={closeModal} busy={busy} error={modalError} footer={<><Button disabled={busy} onClick={closeModal}>取消</Button><Button disabled={busy || basicMode || !session.owned || session.closing} onClick={async () => { const result = await perform<Snapshot>('正在移除管理记录', 'forget', { skillId: modal.skill.id }, '管理记录已移除，原文件与客户端实际连接已保留。'); if (result) { setModal(null); setDetailOpen(false); } }}>确认移除记录</Button></>}><p>只从管理器移除此项，并停止管理相关连接记录。原文件、客户端实际连接和 GitHub 内容均保留，不会自动重新导入。</p><div className="path-note">{modal.skill.localPath || `${modal.skill.repo}/${modal.skill.remotePath || ''}`}</div></ModalFrame>}
   </>;
   function openRelation(endpoint: { kind: 'skill' | 'tool'; id: string }) {
@@ -2020,17 +2089,22 @@ export default function SessionApp() {
       const skill = stateRef.current.skills.find(item => item.id === target.id);
       if (skill) sessionRef.current.openDetail(skill, target.section);
       else notify('info', '此 Skill 已不在当前目录，请重新搜索。');
+    } else if (target.kind === 'create-category') {
+      if (!basicMode && isHome && session.owned && !session.closing && !modal) editCategory();
     } else if (target.kind === 'history') sessionRef.current.openHistory();
     else if (target.kind === 'view') sessionRef.current.goHome(target.view);
     else {
       // A link between two tools can focus the next row without refocusing this pane.
       if (!(target.kind === 'tool' && isHome && view === 'tools' && sessionRef.current.active)) {
-        sessionRef.current.goHome(target.kind === 'tool' || target.kind === 'resource-action' ? 'tools' : 'settings');
+        sessionRef.current.goHome(target.kind === 'category' ? 'skills' : target.kind === 'tool' || target.kind === 'resource-action' ? 'tools' : 'settings');
       }
       window.dispatchEvent(new CustomEvent('arm-command-focus', { detail: target }));
     }
   }
-  const commandPalette = <CommandPalette commands={getPaletteCommands} active={session.active && !session.closing} loading={resourceCatalogue.loading} notice={resourceCatalogue.error ? '工具目录读取失败；仍可搜索已读取内容、Skills和设置。' : ''} onOpen={readPaletteResources} onOpenChange={setCommandPaletteOpen} onChoose={command => openTarget(command.target)} />;
+  const palette = <CommandPalette commands={getPaletteCommands} active={session.active && !session.closing} loading={resourceCatalogue.loading} notice={resourceCatalogue.error ? '工具目录读取失败；仍可搜索已读取内容、Skills和设置。' : ''} onOpen={readPaletteResources} onOpenChange={setCommandPaletteOpen} onChoose={command => openTarget(command.target)} />;
+  const commandPalette = session.commandHost
+    ? session.active ? createPortal(palette, session.commandHost) : null
+    : palette;
   if (!isHome) return <div className="session-document" ref={paneRoot} data-session-pane={pane.id} data-read-generation={state.readGeneration ?? 'unknown'}>
     <PaneFrame paneId={pane.id} outline={pane.kind !== 'history'} outlineExpanded={outlineExpanded} onOutlineExpandedChange={setOutlineExpanded} initialScrollTop={Number(session.initialDraft.scrollTop ?? pane.state.scrollTop ?? 0)} onScrollPosition={saveScroll} toolbar={<><strong title={pane.title || 'Skill'}>{pane.title || 'Skill'}</strong><div className="command-palette-toolbar-actions">{commandPalette}<button className="button ghost" onClick={() => sessionRef.current.goHome()}>返回工作台</button></div></>}>
       {management.error && <div className="management-data-error" role="alert">个人管理信息读取失败，已有显示仍保留。<button className="button" disabled={management.loading} onClick={() => void readManagementData().catch(() => undefined)}>重新读取</button></div>}
@@ -2045,18 +2119,17 @@ export default function SessionApp() {
   const sidebar = <div className={`app-shell workspace-sidebar-frame ${compactSidebar ? 'sidebar-collapsed' : ''} ${sidebarFlyout && compactSidebar ? 'sidebar-flyout' : ''}`} style={{ '--sidebar-width': `${compactSidebar ? 72 : expandedSidebarWidth}px`, '--sidebar-expanded-width': `${expandedSidebarWidth}px` } as React.CSSProperties}>
     <aside className="sidebar" ref={sidebarRef}>
       <div className="sidebar-main">
-        <div className="sidebar-top"><div className="brand"><span className="brand-icon brand-artwork" aria-hidden="true" /><div><strong className="brand-title" title="Agent 资源管理器"><span>Agent</span>{' '}<span>资源管理器</span></strong></div></div></div>
-
-        <MainNavigation view={view} total={state.skills.length} attention={navigationCounts.attentionCount} actions={navigationActions} />
+        <MainNavigation view={view} order={sidebarOrder} total={state.skills.length} attention={navigationCounts.attentionCount} actions={navigationActions} />
+        {view === 'skills' && (state.skills.length > 0 || categories.length > 0) && <>
         <button className="icon-button category-rail-toggle" title="打开分类" aria-label="打开分类" aria-expanded={sidebarFlyout} onClick={() => setSidebarFlyout(value => !value)} onDragEnter={event => { if (event.dataTransfer.types.includes('application/x-skill-manager-skills')) { clearTimeout(dragCategoryTimer.current); dragCategoryTimer.current = setTimeout(() => setSidebarFlyout(true), 350); } }} onDragOver={event => { if (event.dataTransfer.types.includes('application/x-skill-manager-skills')) event.preventDefault(); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) clearTimeout(dragCategoryTimer.current); }}><Folder size={20} /></button>
-        <CategoryPanel categories={categories} colors={resolvedCategoryColors} counts={navigationCounts.categories}
+        <CategoryPanel collapsed={categoriesCollapsed} pins={pins} readOnly={basicMode} categories={categories} colors={resolvedCategoryColors} counts={navigationCounts.categories}
           active={view === 'skills' ? categoryFilter : undefined} compact={compactSidebar} busy={busy} actions={navigationActions}
           openMenu={floatingMenu?.id.startsWith('category:') ? floatingMenu.id : undefined}
           dragging={dragSkillIds.length} dropTarget={dropCategory} orderTarget={categoryOrderTarget} />
+        </>}
       </div>
-      <ManagementHistoryControls history={managementHistory} />
-      <OperationSummary tasks={tasks} visible={!session.closing} onShowAll={() => sessionRef.current.openHistory()} onDetails={openTask} onReturn={locateTask} />
-
+      <OperationSummary historyControls={<ManagementHistoryControls history={managementHistory} />} tasks={tasks} visible={!session.closing} onShowAll={() => sessionRef.current.openHistory()} onDetails={openTask} onReturn={locateTask} />
+      <MainNavigation view={view} actions={navigationActions} footer />
     </aside>
     {!compactSidebar && <div className={`sidebar-resizer ${resizingSidebar ? 'is-resizing' : ''}`} role="separator" aria-label="调整侧栏宽度" aria-orientation="vertical" aria-valuemin={200} aria-valuemax={Math.floor(Math.min(420, effectiveWidth - 520))} aria-valuenow={Math.round(expandedSidebarWidth)} tabIndex={0} title="拖动调整侧栏宽度；双击恢复默认" onDoubleClick={() => { setSidebarWidth(224); queueLayout({ sidebarWidth: 224 }); }} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); resizeSidebar(expandedSidebarWidth + (event.key === 'ArrowRight' ? 10 : -10), true); } else if (event.key === 'Home') { event.preventDefault(); setSidebarWidth(224); queueLayout({ sidebarWidth: 224 }); } }} onPointerDown={event => { if (event.button !== 0) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); resizeStart.current = { x: event.clientX, width: expandedSidebarWidth, originalWidth: sidebarWidth }; queueLayout({ sidebarWidth }); setResizingSidebar(true); }} onPointerMove={event => { if (resizeStart.current) resizeSidebar(resizeStart.current.width + (event.clientX - resizeStart.current.x) / (currentLayout.current.zoom / 100), true); }} onPointerUp={event => { if (!resizeStart.current) return; resizeStart.current = null; setResizingSidebar(false); queueLayout({ sidebarWidth: currentLayout.current.width }); void flushLayout(); event.currentTarget.releasePointerCapture(event.pointerId); }} onPointerCancel={cancelSidebarResize} onLostPointerCapture={cancelSidebarResize} />}
   </div>;
@@ -2064,25 +2137,22 @@ export default function SessionApp() {
     {session.sidebarHost ? createPortal(sidebar, session.sidebarHost) : sidebar}
     <main className="main" data-view={view} data-pane-scroll onScroll={event => { if (!homeRestorePending.current && event.currentTarget.clientHeight > 0) saveScroll(event.currentTarget.scrollTop); }}>
       <header className="page-header">
-        <div className="page-title-group"><h1>{title}</h1></div>
+        <div className="page-title-group"><h1>{title}</h1>
+          {view === 'skills' && hasSkills && categoryFilter !== 'all' && <div className="category-context">
+            <Folder size={16} /><strong title={categoryTitle}>{categoryTitle}</strong>
+            <span>{categoryTotal}</span><button className="text-button" onClick={() => selectCategory('all')}>查看全部</button>
+          </div>}
+        </div>
         <div className="header-actions">
           {commandPalette}
-          {(view === 'skills' || view === 'changes') && <Button disabled={busy || !state.skills.length} onClick={() => void auditSkills()}><ShieldCheck size={15} />核对运行依赖</Button>}
-          {view === 'skills' && <Button variant="primary" aria-haspopup="menu" aria-expanded={floatingMenu?.id === 'add-skill'}
+          {view === 'skills' && hasSkills && <Button variant="primary" aria-haspopup="menu" aria-expanded={floatingMenu?.id === 'add-skill'}
             onClick={openAddMenu} onKeyDown={openAddMenu} disabled={busy}><Plus size={17} />添加 Skill<ChevronDown size={14} /></Button>}
         </div>
-        {view === 'skills' && <div className="library-summary">
-          <span><span className="summary-number">{state.skills.length}</span> <span>全部<span className="summary-context"> Skill</span></span></span>
-          <span title="已有本地运行目录的 Skill，包含已关联项"><Folder size={15} /><strong>{libraryTotals.local}</strong> 本地</span>
-          <span title="已登记的 GitHub Skill 条目，包含已关联项"><Github size={15} /><strong>{libraryTotals.github}</strong> <span>远端<span className="summary-context"> Skill</span></span></span>
-          <span title="同时具有本地目录与 GitHub 来源"><Link2 size={15} /><strong>{libraryTotals.linked}</strong> 已关联</span>
-          <span className="repository-total" title="按 GitHub 仓库地址去重统计，不是 Skill 数量"><GitBranch size={15} /><strong>{libraryTotals.repositories}</strong> <span><span className="summary-context">GitHub </span>仓库</span></span>
-        </div>}
       </header>
       {management.error && <div className="management-data-error" role="alert">个人管理信息读取失败，已有显示仍保留。<button className="button" disabled={management.loading} onClick={() => void readManagementData().catch(() => undefined)}>重新读取</button></div>}
       {notices[0] && <WorkspaceFeedback message={notices[0].message} tone={notices[0].tone} onDismiss={() => setNotices(previous => previous.slice(1))} onOpenHistory={() => sessionRef.current.openHistory()} />}
       {!detailVisible && transferResult && <TransferNotice result={transferResult} onClose={() => setTransferResult(null)} />}
-      {view === 'resources' && <ResourceLibrary skills={displaySkills} tools={resourceCatalogue} categories={categories} ready={ready} paneRoot={paneRoot}
+      {view === 'resources' && <ResourceLibrary onAdd={!basicMode && !busy && ready && session.owned && !session.closing ? () => setModal({ kind: 'local' }) : undefined} skills={displaySkills} tools={resourceCatalogue} categories={categories} ready={ready} paneRoot={paneRoot}
         clients={skillClients} onClient={(client, id) => { const skill = libraryById.get(id); if (skill) openClient(client, skill); }}
         initialDraft={resourceLibraryDraftRef.current} onDraft={saveResourceLibraryDraft} onRetry={readPaletteResources} savedViews={management.data?.savedViews || []}
         onOpen={entry => {
@@ -2094,20 +2164,27 @@ export default function SessionApp() {
           if (saved?.view === 'skills') { applySkillView(saved.filters); setView('skills'); }
           else if (saved?.view === 'tools') { setToolFilterRequest(previous => ({ sequence: (previous?.sequence || 0) + 1, filters: { ...saved.filters } })); setView('tools'); }
         }} />}
-      {view === 'dashboard' && <Dashboard skills={displaySkills} categories={categories} sources={state.sources} tasks={tasks} tools={resourceCatalogue} ready={ready} canAdd={!basicMode && !busy && ready && session.owned && !session.closing}
+      {view === 'dashboard' && <Dashboard pins={pins} onTool={id => openTarget({ kind: 'tool', id })} onUnpin={!basicMode && session.owned && !session.closing ? togglePin : undefined}
+        skills={displaySkills} categories={categories} sources={state.sources} tasks={tasks} tools={resourceCatalogue} ready={ready} canAdd={!basicMode && !busy && ready && session.owned && !session.closing}
         onView={setView} onSkill={(id, section = 'docs') => { const skill = libraryById.get(id); if (skill) openDetail(skill, section); }}
         onCategory={selectCategory} onTask={task => void openTask(task)} onHistory={() => sessionRef.current.openHistory()}
-        onSources={() => { setSettingsSection('github'); setCommandSetting('github-sources'); setView('settings'); }} onRetryTools={readPaletteResources} onAdd={() => setModal({ kind: 'local' })} />}
+        onSources={openSources} onRetryTools={readPaletteResources} onAdd={() => setModal({ kind: 'local' })} />}
 
 
       {view === 'skills' && <>
 
-        {(categoryFilter !== 'all' || categoryUndo) && <div className="category-toolbar"><div className="category-context"><Folder size={17} /><strong title={categoryTitle}>{categoryTitle}</strong><span>· {categoryTotal} 个 Skill</span>{categoryFilter !== 'all' && <button className="text-button" onClick={() => selectCategory('all')}>查看全部</button>}</div>{categoryUndo && <Button className="category-undo" variant="ghost" disabled={busy} onClick={() => void undoCategory()}><Undo2 size={14} />撤销归类</Button>}</div>}
+        {categoryUndo && !categoryFeedback && <div className="category-toolbar">
+          <Button className="category-undo" variant="ghost" disabled={busy} onClick={() => void undoCategory()}><Undo2 size={14} />撤销归类</Button>
+        </div>}
         {categoryFeedback && <div className={`category-assignment-feedback ${categoryFeedback.error ? 'error' : ''}`} role={categoryFeedback.error ? 'alert' : 'status'}><span>{categoryFeedback.message}</span>{!categoryFeedback.error && categoryUndo && <button className="text-button" disabled={busy} onClick={() => void undoCategory()}><Undo2 size={13} />撤销归类</button>}{categoryFeedback.targetId && <button className="text-button" onClick={() => selectCategory(categoryFeedback.targetId!)}>查看分类</button>}<button className="icon-button" aria-label="关闭归类提示" onClick={() => setCategoryFeedback(null)}><X size={13} /></button></div>}
-        {libraryFacetActive && <div className="active-filter-chips" aria-label="当前筛选">{filter !== 'all' && <button className="filter-chip" onClick={() => setFilter('all')}>来源：{filter === 'local' ? '本地' : filter === 'github' ? 'GitHub' : '已关联'}<X size={12} /></button>}{statusFilter !== 'all' && <button className="filter-chip" onClick={() => setStatusFilter('all')}>状态：{statusFilterLabel(statusFilter)}<X size={12} /></button>}</div>}
         <LibraryReadingBoundary root={paneRoot} scope={JSON.stringify([libraryQueryKey, libraryMode, libraryNavigation])} items={libraryResult.items}>
         <div className={`library-panel library-${libraryMode}`} onFocusCapture={() => { if (ready) readingRef.current ??= reading; }} data-filtered-empty={libraryNoMatches || undefined}>
-          <div className="library-controls">
+          {hasSkills && <div className="library-controls" onKeyDown={event => {
+            if (event.defaultPrevented || !libraryPanel || event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+            event.stopPropagation();
+            event.currentTarget.querySelector<HTMLButtonElement>('[data-panel="' + libraryPanel + '"]')?.focus();
+            setLibraryPanel(null);
+          }}>
             {reading.pending && <div className="library-reading-status" role="status"><span>状态已更新，阅读位置已保留。</span><button className="text-button" onClick={() => { setReadingRefresh(value => value + 1); setLibraryPage(1); }}>重新整理列表</button></div>}
             <div className="library-search-row">
               <div className="search library-search">
@@ -2120,6 +2197,22 @@ export default function SessionApp() {
                   librarySearchInput.current?.focus({ preventScroll: true });
                 }}><X size={15} /></button>}
               </div>
+              <div className="library-options">
+                <button className="button option-toggle" data-panel="filter" aria-expanded={libraryPanel === 'filter'}
+                  aria-controls={controlsId + '-filter'} onClick={() => setLibraryPanel(current => current === 'filter' ? null : 'filter')}>
+                  <SlidersHorizontal size={16} />筛选<ChevronDown size={13} />
+                </button>
+                <button className="button option-toggle" data-panel="view" aria-expanded={libraryPanel === 'view'}
+                  aria-controls={controlsId + '-view'} onClick={() => setLibraryPanel(current => current === 'view' ? null : 'view')}>
+                  {libraryMode === 'list' ? <List size={16} /> : libraryMode === 'cards' ? <LayoutGrid size={16} /> : <LayoutPanelLeft size={16} />}
+                  视图<ChevronDown size={13} />
+                </button>
+              </div>
+            </div>
+            <div className="library-filter-row" id={controlsId + '-filter'} hidden={libraryPanel !== 'filter'}>
+              <div className="segmented source-filters" aria-label="来源筛选">{([{ id: 'all', label: '全部' }, { id: 'local', label: '本地' }, { id: 'github', label: 'GitHub' }, { id: 'linked', label: '已关联' }] as const).map(item => <button key={item.id} className={filter === item.id ? 'selected' : ''} aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>{item.label}</button>)}</div><label className="compact-select"><span>状态</span><select aria-label="按状态筛选" value={statusFilter} onChange={event => setStatusFilter(event.target.value as LibraryStatusFilter)}>{statusOptions.map(option => <option key={option.value} value={option.value}>{option.label} ({option.count})</option>)}</select></label>
+            </div>
+            <div className="library-view-options" id={controlsId + '-view'} hidden={libraryPanel !== 'view'}>
               <div className="segmented library-mode" aria-label="技能库视图">
                 {([{ id: 'list', label: '列表', Icon: List }, { id: 'cards', label: '卡片', Icon: LayoutGrid }, { id: 'details', label: '详情', Icon: LayoutPanelLeft }] as const).map(({ id, label, Icon }) =>
                   <button key={id} className={libraryMode === id ? 'selected' : ''} aria-label={label} title={label}
@@ -2127,8 +2220,17 @@ export default function SessionApp() {
                     <Icon size={16} /><span>{label}</span>
                   </button>)}
               </div>
+              <label className="compact-select library-sort"><span>排序</span><select aria-label="Skill 排序" value={librarySort} disabled={busy} onChange={event => void saveLibraryPreference({ librarySort: event.target.value as LibrarySort })}><option value="name">名称 A–Z</option><option value="status">状态优先</option><option value="checked">最近检查</option></select></label>
+              {libraryPanel === 'view' && <Suspense fallback={null}><SavedViews view="skills" filters={{ query, sourceFilter: filter, statusFilter, categoryFilter, sort: librarySort, mode: libraryMode, pageSize: libraryPageSize }} data={management.data} action={managementAction} onChanged={managementDataCache.accept} onApply={applySkillView} readOnly={basicMode} /></Suspense>}
+              {libraryTotals && <div className="library-summary">
+          <span><span className="summary-number">{state.skills.length}</span> <span>全部<span className="summary-context"> Skill</span></span></span>
+          <span title="已有本地运行目录的 Skill，包含已关联项"><Folder size={15} /><strong>{libraryTotals.local}</strong> 本地</span>
+          <span title="已登记的 GitHub Skill 条目，包含已关联项"><Github size={15} /><strong>{libraryTotals.github}</strong> <span>远端<span className="summary-context"> Skill</span></span></span>
+          <span title="同时具有本地目录与 GitHub 来源"><Link2 size={15} /><strong>{libraryTotals.linked}</strong> 已关联</span>
+          <span className="repository-total" title="按 GitHub 仓库地址去重统计，不是 Skill 数量"><GitBranch size={15} /><strong>{libraryTotals.repositories}</strong> <span><span className="summary-context">GitHub </span>仓库</span></span>
+              </div>}
             </div>
-            <div className="library-filter-row"><div className="segmented source-filters" aria-label="来源筛选">{([{ id: 'all', label: '全部' }, { id: 'local', label: '本地' }, { id: 'github', label: 'GitHub' }, { id: 'linked', label: '已关联' }] as const).map(item => <button key={item.id} className={filter === item.id ? 'selected' : ''} aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>{item.label}</button>)}</div><label className="compact-select"><span>状态</span><select aria-label="按状态筛选" value={statusFilter} onChange={event => setStatusFilter(event.target.value as LibraryStatusFilter)}>{statusOptions.map(option => <option key={option.value} value={option.value}>{option.label} ({option.count})</option>)}</select></label><label className="compact-select library-sort"><span>排序</span><select aria-label="Skill 排序" value={librarySort} disabled={busy} onChange={event => void saveLibraryPreference({ librarySort: event.target.value as LibrarySort })}><option value="name">名称 A–Z</option><option value="status">状态优先</option><option value="checked">最近检查</option></select></label>{libraryFacetActive && <button className="text-button clear-filters" onClick={clearLibraryFilters}><X size={13} />清除筛选</button>}</div>
+            {hasSkills && libraryFacetActive && <div className="active-filter-chips" aria-label="当前筛选">{filter !== 'all' && <button className="filter-chip" onClick={() => setFilter('all')}>来源：{filter === 'local' ? '本地' : filter === 'github' ? 'GitHub' : '已关联'}<X size={12} /></button>}{statusFilter !== 'all' && <button className="filter-chip" onClick={() => setStatusFilter('all')}>状态：{statusFilterLabel(statusFilter)}<X size={12} /></button>}<button className="text-button clear-filters" onClick={clearLibraryFilters}>清除筛选</button></div>}
             <div className="library-selection-bar">
               {(libraryNoMatches || ready && matching.length > 0 && libraryMode !== 'details') && <span role="status"
                 title={libraryNoMatches ? `当前分类中有 ${categoryTotal} 个 Skill，试试其他关键词、来源或状态。` : undefined}>
@@ -2143,10 +2245,19 @@ export default function SessionApp() {
               {libraryMode === 'cards' && <button className="text-button" disabled={busy} onClick={() => { setCheckedSkills(visibleChecked.length === pageSkillIds.length ? [] : pageSkillIds); selectionAnchor.current = pageSkillIds[0] || null; }}>{visibleChecked.length === pageSkillIds.length ? '取消本页选择' : '选择本页全部'}</button>}
               {visibleChecked.length > 0 && <div className="library-batch-actions">{categoryAssignmentMenu}<Button disabled={busy} onClick={() => void checkSelected()}><RefreshCw size={14} />检查所选 ({visibleChecked.length})</Button>{visibleChecked.length === 1 && <Button variant="ghost" disabled={busy || basicMode || !session.owned || session.closing} onClick={() => { const skill = displaySkills.find(item => item.id === visibleChecked[0]); if (skill) setModal({ kind: 'forget', skill }); }}>移除管理记录</Button>}<Button variant="ghost" onClick={() => setCheckedSkills([])} disabled={busy}>取消选择</Button></div>}
               </>}
-              <Suspense fallback={null}><SavedViews view="skills" filters={{ query, sourceFilter: filter, statusFilter, categoryFilter, sort: librarySort, mode: libraryMode, pageSize: libraryPageSize }} data={management.data} action={managementAction} onChanged={managementDataCache.accept} onApply={applySkillView} readOnly={basicMode} /></Suspense>
             </div>
-          </div>
-          {!ready ? <Empty icon={<LoaderCircle className="spin" size={28} />} title="正在读取技能库" /> : !state.skills.length ? <Empty title="从你的第一个 Skill 开始"><p>连接本地文件夹，或添加 GitHub 仓库。<br />已有文件留在原位置，由你决定每次变化。</p><div className="empty-actions"><Button variant="primary" onClick={() => setModal({ kind: 'local' })}><FolderOpen size={16} />添加本地目录</Button><Button onClick={() => setModal({ kind: 'github' })}><Github size={16} />连接 GitHub</Button></div><span className="microcopy">本地管理无需登录 GitHub</span></Empty> : !categoryTotal && !matching.length ? <Empty icon={<Folder size={27} />} title={categoryFilter === 'favorites' ? '还没有收藏 Skill' : '分类中还没有 Skill'}><p>{categoryFilter === 'favorites' ? '点击 Skill 名称旁的星标即可收藏，原分类保持不变。' : '从“全部 Skills”拖入 Skill，或勾选后使用“归入分类”。'}</p><Button variant="ghost" onClick={() => selectCategory('all')}>浏览全部 Skills</Button></Empty> : !matching.length ? null : libraryMode === 'list' ? <>
+          </div>}
+          {!ready ? <Empty icon={<LoaderCircle className="spin" size={28} />} title="正在读取技能库" />
+            : !state.skills.length ? <Empty title={configuredLibrary ? '还没有可用的 Skill' : '从你的第一个 Skill 开始'}>
+              <p>{configuredLibrary ? '检查已连接的来源，或添加新的目录和仓库。' : '选择本地文件夹或连接 GitHub，原文件保留在原位置。'}</p>
+              <div className="empty-actions">
+                <Button variant="primary" disabled={busy} onClick={() => setModal({ kind: 'local' })}><FolderOpen size={16} />{hasLocalSources ? '管理本地目录' : '添加本地目录'}</Button>
+                <Button disabled={busy} onClick={() => state.sources.length ? openSources() : setModal({ kind: 'github' })}>
+                  <Github size={16} />{state.sources.length ? '查看 GitHub 来源' : '连接 GitHub'}
+                </Button>
+              </div>
+              {!configuredLibrary && <span className="microcopy">本地管理无需登录 GitHub</span>}
+            </Empty> : !categoryTotal && !matching.length ? <Empty icon={<Folder size={27} />} title={categoryFilter === 'favorites' ? '还没有收藏 Skill' : '分类中还没有 Skill'}><p>{categoryFilter === 'favorites' ? '点击 Skill 名称旁的星标即可收藏，原分类保持不变。' : '在技能库拖动或勾选 Skill 即可归类。'}</p><Button variant="ghost" onClick={() => selectCategory('all')}>浏览全部 Skills</Button></Empty> : !matching.length ? null : libraryMode === 'list' ? <>
             <div className="skill-table-scroll" ref={tableRef} tabIndex={0} role="region" aria-label="可横向滚动的 Skill 列表" onKeyDown={tableKeys}>
               <table className="skill-table"><thead><tr><th className="select-column"><input type="checkbox" aria-label="选择本页全部 Skill" checked={!!pageSkillIds.length && visibleChecked.length === pageSkillIds.length} disabled={busy} onChange={event => { setCheckedSkills(event.target.checked ? pageSkillIds : []); selectionAnchor.current = pageSkillIds[0] || null; }} /></th><th scope="col">名称与用途</th><th scope="col">来源与客户端</th><th scope="col">状态</th><th scope="col">版本</th><th scope="col" className="actions-column">操作</th></tr></thead>
               <tbody>{libraryResult.items.map(skill => <SkillTableRow key={skill.id} skill={skill} current={selectedId === skill.id}
@@ -2164,7 +2275,10 @@ export default function SessionApp() {
       </>}
 
       {view === 'changes' && <ChangesPanel skills={displaySkills} sourceErrors={remoteErrors} busy={busy} checkSummary={state.checkSummary} onCheckMany={async skillIds => { await perform('正在检查所选变化', 'check_now', { skillIds }); }}
-        onOpen={(skill, section) => openDetail(skill, section)} onCompare={previewUpdate}
+        onOpen={(skill, section) => openDetail(skill, section)}
+        onRelocate={basicMode || !ready || !session.owned || session.closing || session.isTransferring() ? undefined : skill => {
+          if (!busy && !skill.readOnly && !sessionRef.current.isTransferring()) setModal({ kind: 'relocate-local', skill });
+        }} onCompare={previewUpdate}
         onUpload={skill => selectOperation(skill, 'push')} onDocs={skill => openDetail(skill, 'docs')}
         onFiles={skill => openDetail(skill, 'files')}
         onCheck={skill => perform('正在检查 Skill', 'check_now', { skillIds: [skill.id] })}
@@ -2175,7 +2289,7 @@ export default function SessionApp() {
         onOpenConnect={client => setModal({ kind: 'client-connect', client })}
         onManage={(connections, mode) => { void previewManageConnections(connections, mode); }}
         onConfirmUsage={async connection => { const value = await perform('正在记录已成功使用', 'confirm_client_usage', { connectionId: connection.id, client: connection.client }); if (!value) throw new Error('使用记录未保存，请查看操作记录。'); return value; }} />}
-      {(toolsVisited || view === 'tools') && <div hidden={view !== 'tools'}><Suspense fallback={<p className="document-read-status" role="status">正在准备工具界面…</p>}><ResourcePanel onNavigate={openRelation} embedded readCurrent={currentResources} filterRequest={toolFilterRequest} initialDraft={toolPanelDraft.current} onDraft={saveToolPanelDraft} visible={session.visible && view === 'tools'} managementData={management.data} managementAction={managementAction} onManagementChanged={managementDataCache.accept} action={resourceAction} readOnly={basicMode} revision={state.stateRevision || 0} focusResourceId={session.visible && view === 'tools' ? commandResourceId : undefined} focusActionId={commandResourceAction?.id} focusActionRevision={commandResourceAction?.revision} focusRequest={commandResourceRequest} /></Suspense></div>}
+      {(toolsVisited || view === 'tools') && <div hidden={view !== 'tools'}><Suspense fallback={<p className="document-read-status" role="status">正在准备工具界面…</p>}><ResourcePanel pins={pins} onTogglePin={!basicMode && session.owned && !session.closing ? togglePin : undefined} onNavigate={openRelation} embedded readCurrent={currentResources} filterRequest={toolFilterRequest} initialDraft={toolPanelDraft.current} onDraft={saveToolPanelDraft} visible={session.visible && view === 'tools'} managementData={management.data} managementAction={managementAction} onManagementChanged={managementDataCache.accept} action={resourceAction} readOnly={basicMode} revision={state.stateRevision || 0} focusResourceId={session.visible && view === 'tools' ? commandResourceId : undefined} focusActionId={commandResourceAction?.id} focusActionRevision={commandResourceAction?.revision} focusRequest={commandResourceRequest} /></Suspense></div>}
       {view === 'settings' && <SettingsLayout paneId={pane.id} activeSection={settingsSection} onActiveSectionChange={setSettingsSection} expanded={settingsOutline} onExpandedChange={setSettingsOutline}>
         <SettingsSection sectionKey="general"><section className="card">
           <div className="card-header"><div><h2>常规设置</h2></div><SlidersHorizontal size={20} className="muted" /></div>
@@ -2208,6 +2322,7 @@ export default function SessionApp() {
         <div className="display-controls display-sizing-controls setting-rows"><label className="setting-row setting-row-wide"><span className="setting-copy"><strong>界面缩放</strong><small>80%–160%，{basicMode ? '仅在本次会话生效。' : '自动保存。'}Ctrl＋滚轮或 Ctrl＋加减号调整，Ctrl＋0 恢复 100%。</small></span><div className="zoom-control"><input type="range" min="80" max="160" step="1" value={uiZoom} onChange={event => changeZoom(Number(event.target.value))} aria-label="界面缩放比例" /><div className="number-suffix"><input type="number" min="80" max="160" step="1" value={zoomInput} onChange={event => { setZoomInput(event.target.value); const value = Number(event.target.value); if (event.target.value && value >= 80 && value <= 160) { const zoom = Math.round(value); currentLayout.current.zoom = zoom; setUiZoom(zoom); queueLayout({ uiZoom: zoom }); } }} onBlur={() => changeZoom(zoomInput.trim() ? Number(zoomInput) : 100)} onKeyDown={event => { if (event.key === 'Enter') changeZoom(zoomInput.trim() ? Number(zoomInput) : 100); }} aria-label="自定义界面缩放百分比" /><span>%</span></div></div></label><label className="setting-row"><span className="setting-copy"><strong>基础字号</strong><small>14–22 px。独立调整文字大小，不改变界面缩放比例。</small></span><select value={uiFontSize} onChange={event => setUiFontSize(Number(event.target.value))} aria-label="基础字号">{Array.from({ length: 9 }, (_, index) => index + 14).map(size => <option value={size} key={size}>{size} px{size === 16 ? '（默认）' : ''}</option>)}</select></label></div>
         <div className="display-preview"><div><FileCode2 size={18} /><strong>显示预览</strong><span>{THEMES.find(theme => theme.id === uiTheme)?.label} · {ACCENTS.find(accent => accent.id === appearance.uiAccent)?.label} · {appearance.uiDensity === 'comfortable' ? '舒适' : '紧凑'} · {uiZoom}% · {uiFontSize} px</span></div><p>Skill 说明与文件内容</p><small>说明文字与次要信息</small></div>
         {settingsSave('display', displayChanged)}
+        <SidebarOptions order={sidebarOrder} onChange={sidebarItems => changeSidebar({ sidebarItems })} disabled={basicMode || !ready || busy} />
         <details className="settings-secondary"><summary>恢复默认设置</summary><div className="form-actions"><Button variant="ghost" onClick={resetDisplay} disabled={busy}>恢复显示默认值</Button><Button variant="ghost" onClick={resetLayout} disabled={!ready}>恢复默认布局</Button></div></details>
       </div></section></SettingsSection>
         <SettingsSection sectionKey="maintenance"><Suspense fallback={<p className="document-read-status" role="status">正在准备维护…</p>}><MaintenanceSettings visible={session.visible && settingsSection === 'maintenance'} state={state.maintenance} disabled={basicMode || !ready || session.closing || !session.owned} onSave={async request => { if (basicModeRef.current) throw new Error('基本模式不能更改维护设置。'); const result = await runTask<Snapshot>('正在保存维护设置', 'set_maintenance', request, { view: 'settings', paneId: pane.id }); snapshot(result); return result; }} /></Suspense></SettingsSection>
@@ -2221,7 +2336,7 @@ export default function SessionApp() {
       <footer className="page-footer"><span>v{packageInfo.version}</span></footer>
     </main>
 
-    {(zoomFeedback || layoutError) && <div className="zoom-feedback" role={layoutError ? 'alert' : 'status'}>{layoutError || zoomFeedback}{layoutError && <button className="icon-button" aria-label="关闭界面设置错误提示" onClick={() => setLayoutError('')}><X size={14} /></button>}</div>}
+    {(layoutFeedback || layoutError) && <div className="zoom-feedback" role={layoutError ? 'alert' : 'status'}>{layoutError || layoutFeedback}{layoutError && <button className="icon-button" aria-label="关闭界面设置错误提示" onClick={() => setLayoutError('')}><X size={14} /></button>}</div>}
     {session.sidebarHost ? createPortal(paneDialogs, session.sidebarHost) : paneDialogs}
     {floatingMenu && <FloatingMenu menu={floatingMenu} onClose={closeFloatingMenu} />}
   </div>;

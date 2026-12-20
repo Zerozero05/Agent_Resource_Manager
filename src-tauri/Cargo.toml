@@ -1,6 +1,6 @@
 [package]
 name = "skill-manager"
-version = "0.3.1-dev.2"
+version = "0.3.1-dev.3"
 edition = "2021"
 description = "A local-first Agent Skills manager"
 

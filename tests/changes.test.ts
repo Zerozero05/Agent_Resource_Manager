@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { changePrimaryAction, changeReason, changesGroup, changesSummary, displayStatus, needsAttention, paginateLibrary, queryChanges, type LibraryItem } from '../src/library.ts';
+import { missingLocalDirectory, suggestedLocalDirectory, changePrimaryAction, changeReason, changesGroup, changesSummary, displayStatus, needsAttention, paginateLibrary, queryChanges, type LibraryItem } from '../src/library.ts';
 
 const item = (id:string, extra:Partial<LibraryItem> = {}):LibraryItem => ({id,name:id,localPath:`D:/synthetic/${id}`,sourceId:'source',status:'synced',...extra});
 
@@ -91,4 +91,29 @@ test('reasons use effective overlays and do not turn unknown comparison directio
   assert(changeReason(item('extra',{status:'local_extra'})).includes('尚不等于待上传修改'));
   assert.equal(changeReason(item('error',{status:'both_modified',error:'actual network failure'})),'actual network failure');
   assert(changeReason(item('missing',{status:'synced',remoteMissing:true})).includes('本地文件继续保留'));
+});
+
+test('relocation is only offered for the missing Skill root and never for a missing child, a denied path or missing remote', () => {
+  const old = item('old', { localPath: 'D:/Skills/old', error: 'Cannot resolve path (\\\\?\\D:\\Skills\\old): 找不到指定路径。 (os error 3)' });
+  assert.equal(missingLocalDirectory(old), true);
+  assert.deepEqual(changePrimaryAction(old), { kind: 'relocate', label: '重新定位' });
+  assert.equal(changePrimaryAction(old, false).kind, 'check');
+  assert.equal(changePrimaryAction({ ...old, readOnly: true }).kind, 'check');
+  for (const error of ['Cannot resolve path (D:/Skills/old): access denied (os error 5)',
+    'Cannot resolve path (D:/Skills/old/SKILL.md): missing (os error 2)', 'remote request failed (os error 2)']) {
+    assert.equal(missingLocalDirectory({ ...old, error }), false);
+  }
+  assert.equal(missingLocalDirectory({ ...old, remoteMissing: true }), false);
+});
+
+test('a single unlinked rename may be suggested for explicit preview, ambiguity and unsafe candidates are excluded', () => {
+  const old = item('old', { displayName: 'Model Search', error: 'Cannot resolve path (D:/synthetic/old): missing (os error 2)' });
+  const found = item('renamed', { displayName: 'Model Search', sourceId: null, status: 'local_only' });
+  assert.equal(suggestedLocalDirectory(old, [old, found]), found.localPath);
+  assert.equal(suggestedLocalDirectory(old, [old, found, { ...found, id: 'copy', localPath: 'D:/second' }]), undefined);
+  for (const extra of [{ readOnly: true }, { sourceId: 'source' }, { repo: 'owner/repo' }, { error: 'inaccessible' },
+    { associationPending: true }, { localPath: 'D:\\Synthetic\\OLD\\' }]) {
+    assert.equal(suggestedLocalDirectory(old, [old, { ...found, ...extra }]), undefined);
+  }
+  assert.equal(old.localPath, 'D:/synthetic/old');
 });

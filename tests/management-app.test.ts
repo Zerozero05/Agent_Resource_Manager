@@ -437,7 +437,7 @@ for (const mode of ['list', 'cards']) test(`Skill ${mode} opens one client contr
   assert.equal(document.activeElement?.textContent, '查看此客户端的全部连接');
   await click(button(f.pane(), '查看此客户端的全部连接'));
   assert.equal(f.pane().querySelectorAll('[data-client-connection]').length, 2);
-  await click(f.pane().querySelector('button.nav-item[aria-label="Skills"]')!);
+  await click(f.pane().querySelector('button.nav-item[aria-label="技能库"]')!);
   await click(skillLink('beta'));
   assert.deepEqual([...f.pane().querySelectorAll('[data-client-connection]')].map(row => row.getAttribute('data-client-connection')), ['b-claude']);
   assert.equal(document.querySelector('[role="menu"]'), null);
@@ -471,6 +471,8 @@ for (const mode of ['list', 'cards']) test(`Skill ${mode} action menu retains ex
   for (const id of ['alpha', 'beta']) await click(row(id).querySelector('input[type="checkbox"]')!);
   await click(row('beta').querySelector('.skill-name-button,.library-card-name')!);
   await key(trigger('beta'), 'ArrowUp');
+  assert.equal(document.activeElement?.textContent, '置顶到总览');
+  await key(document.activeElement!, 'ArrowUp');
   assert.equal(document.activeElement?.textContent, '查看详情');
   assert(button(menu(), '编辑').disabled && button(menu(), '更新').disabled);
   await key(document.activeElement!, 'Escape');
@@ -479,9 +481,9 @@ for (const mode of ['list', 'cards']) test(`Skill ${mode} action menu retains ex
   assert.deepEqual(f.detailNavigation, [{ id: 'beta', section: 'docs' }, { id: 'alpha', section: 'docs' }]);
   await click(trigger('alpha')); await click(button(menu(), '编辑'));
   await click(trigger('alpha')); await click(button(menu(), '更新'));
-  await click(trigger('local')); assert.deepEqual([...menu().querySelectorAll('button')].map(b => b.textContent), ['查看详情', '编辑']);
+  await click(trigger('local')); assert.deepEqual([...menu().querySelectorAll('button')].map(b => b.textContent), ['查看详情', '置顶到总览', '编辑']);
   await click(trigger('gone')); assert(button(menu(), '下载').disabled);
-  await click(trigger('remote')); assert.deepEqual([...menu().querySelectorAll('button')].map(b => b.textContent), ['查看详情', '下载']);
+  await click(trigger('remote')); assert.deepEqual([...menu().querySelectorAll('button')].map(b => b.textContent), ['查看详情', '置顶到总览', '下载']);
   await click(button(menu(), '下载'));
   assert.deepEqual(f.calls.filter(call => ['open_local', 'preview_update', 'get_files'].includes(call.action)).map(call => [call.action, (call.args as { skillId: string }).skillId]), [['open_local', 'alpha'], ['preview_update', 'alpha'], ['get_files', 'remote']]);
   assert.equal((f.opened.at(-1)?.modal as { operation: string }).operation, 'install');
@@ -659,7 +661,8 @@ test('category menus use the current name and order, keyboard focus and availabl
   trigger().focus();
   await press('ArrowDown');
   assert.equal(trigger().getAttribute('aria-expanded'), 'true');
-  assert.equal(items().length, 5);
+  assert.equal(items().length, 6);
+  assert(items().some(item => item.textContent === '置顶分类'));
   assert.equal(document.activeElement, items()[0]);
   assert.deepEqual(items().filter(item => item.disabled).map(item => item.textContent), ['上移']);
   await press('Escape');
@@ -678,7 +681,7 @@ test('category menus use the current name and order, keyboard focus and availabl
 });
 
 test('actual App keeps its original sidebar when the outer host is not ready', async () => {
-  const f = await fixture(); assert.equal(f.pane().querySelectorAll('aside.sidebar').length, 1); assert(f.pane().querySelector('button.nav-item[aria-label="Skills"]')); assert(f.pane().querySelector('[aria-label="调整侧栏宽度"]'));
+  const f = await fixture(); assert.equal(f.pane().querySelectorAll('aside.sidebar').length, 1); assert(f.pane().querySelector('button.nav-item[aria-label="技能库"]')); assert(f.pane().querySelector('[aria-label="调整侧栏宽度"]'));
 });
 
 test('actual hidden Home portals one usable sidebar, navigation, categories and dialogs outside its hidden page', async () => {
@@ -686,7 +689,7 @@ test('actual hidden Home portals one usable sidebar, navigation, categories and 
   const f = await fixture({ sidebarHost, active: false, visible: false, state: { ...snapshot(), settings: { ...snapshot().settings, categories: [{ id: 'research', name: '研究分类', color: 'blue' }] } } as ReturnType<typeof snapshot> });
   f.pane().hidden = true;
   const side = sidebarHost.querySelector('aside.sidebar')!; assert(side); assert.equal(side.closest('[hidden]'), null); assert.equal(f.pane().querySelector('aside.sidebar'), null); assert.equal(document.querySelectorAll('aside.sidebar').length, 1);
-  await click(side.querySelector('[aria-label="Skills"]')!); assert.deepEqual(f.homeNavigation, [['skills']]);
+  await click(side.querySelector('[aria-label="技能库"]')!); assert.deepEqual(f.homeNavigation, [['skills']]);
   const category = [...side.querySelectorAll('.category-select')].find(node => node.textContent?.startsWith('研究分类'))!; await click(category);
   assert.deepEqual(f.homeNavigation, [['skills'], ['skills']]); assert.equal(f.bridges.get('home-0')!.capture().categoryFilter, 'research');
   await click(side.querySelector('[aria-label="创建分类"]')!);
@@ -743,6 +746,7 @@ test('a metadata read failure stays idle across rerenders until the actual App r
 
 test('applying a SavedViews entry changes only the active App view and never saves settings or launches a task', async () => {
   const f = await fixture({ panes: 2 });
+  await click(f.pane().querySelector('[data-panel="view"]')!);
   const saved = f.pane().querySelector<HTMLSelectElement>('.saved-views [aria-label="保存的视图"]');
   assert(saved, 'the real App renders its SavedViews control');
   await choose(saved, 'review');
@@ -798,6 +802,8 @@ test('empty Skill filters show a status by the controls and preserve both ways t
   const pane = f.pane();
   const search = pane.querySelector<HTMLInputElement>('[aria-label="搜索 Skill"]')!;
   const controls = pane.querySelector('.library-controls')!;
+  await click(controls.querySelector('[data-panel="filter"]')!);
+  assert.equal(controls.querySelector<HTMLElement>('.library-filter-row')!.hidden, false);
   const github = button(controls.querySelector('.source-filters')!, 'GitHub');
   const status = () => controls.querySelector('[role=status]')?.textContent?.trim();
   const clear = () => [...controls.querySelectorAll<HTMLButtonElement>('button')].filter(item => item.textContent === '清除筛选');
@@ -1001,7 +1007,7 @@ test('actual App unified library loads original identities, opens tool details a
   await click(f.pane().querySelector('button.nav-item[aria-label="全部资源"]')!);
   await change(f.pane().querySelector<HTMLInputElement>('[aria-label="搜索全部资源"]')!, '唯一检索备注');
   assert.deepEqual(results(f.pane()), ['skill:alpha']);
-  await click(f.pane().querySelector('button.nav-item[aria-label="Skills"]')!);
+  await click(f.pane().querySelector('button.nav-item[aria-label="技能库"]')!);
   await click(f.pane().querySelector('button.nav-item[aria-label="全部资源"]')!);
   assert.equal(f.pane().querySelector<HTMLInputElement>('[aria-label="搜索全部资源"]')!.value, '唯一检索备注');
   assert.deepEqual(results(f.pane()), ['skill:alpha']);
@@ -1033,7 +1039,7 @@ test('actual App retains the tool panel and editor across views, refreshes only 
   await change(editorName, 'Unsaved tool name');
   scroller.scrollTop = 407;
   const reads = f.calls.filter(call => call.action === 'resource_list').length;
-  await click(f.pane().querySelector('button.nav-item[aria-label="skills" i],button.nav-item[aria-label="Skills"]')!);
+  await click(f.pane().querySelector('button.nav-item[aria-label="技能库"]')!);
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 35)); });
   assert(panel.closest('[hidden]'), 'tool panel remains mounted while hidden');
   await f.updateSnapshot({ ...snapshot(), stateRevision: 2 });
@@ -1300,6 +1306,7 @@ test('actual App keeps scenes inside existing settings and restores an unsaved s
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 35)); });
   assert.equal(f.pane().querySelector('[aria-label="场景设置"]'), null, 'unvisited settings groups should not mount their readers');
   await click(f.pane().querySelector('.settings-navigation-toggle')!);
+  await click(button(f.pane().querySelector('[aria-label="设置分类"]')!, '资源管理'));
   await click(button(f.pane().querySelector('[aria-label="设置分类"]')!, '场景'));
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 35)); });
   const scenes = f.pane().querySelector('[aria-label="场景设置"]')!; assert(scenes); assert(scenes.closest('[aria-label="偏好设置"]'));
@@ -1312,9 +1319,10 @@ test('actual App keeps scenes inside existing settings and restores an unsaved s
   assert.equal(f.calls.filter(call => call.action === 'resource_scenes').length, groupReads, 'hidden settings groups do not refresh');
   assert.equal(scenes.closest<HTMLElement>('[data-settings-section="scenes"]')!.hidden, true);
   assert.equal(scenes.querySelector<HTMLInputElement>('[aria-label="场景名称"]')!.value, '未提交场景');
+  await click(button(f.pane().querySelector('[aria-label="设置分类"]')!, '资源管理'));
   await click(button(f.pane().querySelector('[aria-label="设置分类"]')!, '场景'));
   assert.equal(f.calls.filter(call => call.action === 'resource_scenes').length, groupReads + 1);
-  await click(f.pane().querySelector('button.nav-item[aria-label="Skills"]')!);
+  await click(f.pane().querySelector('button.nav-item[aria-label="技能库"]')!);
   const reads = f.calls.filter(call => call.action === 'resource_scenes').length;
   await f.updateSnapshot({ ...snapshot(), stateRevision: 3 }); assert.equal(f.calls.filter(call => call.action === 'resource_scenes').length, reads);
   await click(f.pane().querySelector('button.nav-item[aria-label="设置"]')!);
@@ -1336,6 +1344,7 @@ test('visited storage settings defer hidden state events and preserve the edited
   await f.emitNative('state-changed', { stateRevision: 2 });
   await f.emitNative('state-changed', { stateRevision: 3 });
   assert.equal(f.calls.filter(call => call.action === 'storage_get').length, reads);
+  await click(button(f.pane().querySelector('[aria-label="设置分类"]')!, '资源管理'));
   await click(button(f.pane().querySelector('[aria-label="设置分类"]')!, '保存位置'));
   assert.equal(f.calls.filter(call => call.action === 'storage_get').length, reads + 1);
   assert.equal(input.value, 'D:/synthetic/unsaved-destination');
@@ -1420,4 +1429,35 @@ test('runtime issues take priority in lists and cards without losing the underly
   assert.match(badge.title, /内容一致/);
   await click(button(f.pane(), '卡片'));
   assert.match(f.pane().querySelector('.library-card[data-skill-id="alpha"] .library-card-status')!.textContent!, /文件待核对/);
+});
+
+test('pinning waits for the actual save, restores on failure and clears the single error after retry', async () => {
+  const categories = [{ id: 'a', name: '研究' }, { id: 'b', name: '工具' }];
+  const initial = { ...snapshot(), settings: { ...snapshot().settings, categories } };
+  const saved = { ...initial, stateRevision: 2, settings: { ...initial.settings, pinnedEntries: ['category:b'] } };
+  let attempts = 0;
+  const f = await fixture({ state: initial, nativeRead(action, args) {
+    assert.equal(action, 'set_settings');
+    assert.deepEqual(args, { action: 'set_settings', settings: { pinnedEntries: ['category:b'] } });
+    if (!attempts++) throw new Error('目录暂时只读');
+    return saved;
+  } });
+  const order = () => Array.from(f.pane().querySelectorAll<HTMLElement>('.category-item.is-sortable'), el => el.dataset.categoryId);
+  const pin = async () => {
+    await click(f.pane().querySelector('[data-category-id="b"] .category-actions')!);
+    await click(button(document.body, '置顶分类'));
+    assert.deepEqual(order(), ['b', 'a']);
+    assert.doesNotMatch(document.body.textContent!, /已置顶分类/);
+  };
+  await pin();
+  await act(async () => { assert.equal(await f.bridges.get('home-0')!.flush(), false); });
+  assert.deepEqual(order(), ['a', 'b']);
+  assert.equal([...document.querySelectorAll('[role="alert"]')].filter(el => el.textContent?.includes('目录暂时只读')).length, 1);
+  await pin();
+  await act(async () => { assert.equal(await f.bridges.get('home-0')!.flush(), true); });
+  await f.updateSnapshot(saved);
+  assert.deepEqual(order(), ['b', 'a']);
+  assert.match(document.body.textContent!, /已置顶分类/);
+  assert.doesNotMatch(document.body.textContent!, /目录暂时只读/);
+  assert.equal(attempts, 2);
 });

@@ -4,13 +4,14 @@ import type { PaneNavigationPatch, WorkspacePane } from './workspace';
 
 export type SessionDraft = Record<string, unknown>;
 export type SessionNavigation = { focusRevision: number; state: PaneNavigationPatch };
-export type SessionBridge = { capture: () => SessionDraft; captureNavigation: () => SessionNavigation | undefined; flush: () => Promise<boolean>; sidebar?: { expanded: boolean; toggle: () => void } };
+export type SessionBridge = { capture: () => SessionDraft; captureNavigation: () => SessionNavigation | undefined; flush: () => Promise<boolean>; sidebar?: { expanded: boolean; toggle: () => void; audit?: () => void } };
 export type PaneFocusNavigation = { view?: string; clientId?: string; clientSkillId?: string; section?: string };
 export type WorkspaceSession = {
   pane: WorkspacePane;
   active: boolean;
   visible: boolean;
   sidebarHost?: HTMLElement | null;
+  commandHost?: HTMLElement | null;
   owned: boolean;
   isTransferring: () => boolean;
   closing: boolean;

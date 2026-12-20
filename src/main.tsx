@@ -10,6 +10,7 @@ import './layout-v024.css';
 import './layout-v026.css';
 import './appearance.css';
 import './interaction-surfaces.css';
+import './workbench.css';
 
 const root = ReactDOM.createRoot(document.getElementById('root')!);
 async function start() {

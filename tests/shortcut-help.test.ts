@@ -58,3 +58,17 @@ test('list and card help describe their actual navigation keys without promising
     assert(!rows.some(row => row.keys.includes('Enter')));
   }
 });
+
+test('large text in a short pane can use the adjacent column without covering the trigger or borrowing its neighbours', () => {
+  const anchor = { left: 478, top: 235, right: 574, bottom: 272 };
+  const bounds = { left: 72, top: 52, right: 600, bottom: 406 };
+  const placed = shortcutHelpPlacement(anchor, bounds, 484, 660)!;
+  assert.equal(placed.side, 'beside');
+  assert.equal(placed.top, 60);
+  assert.equal(placed.maxHeight, 338);
+  assert(placed.left >= bounds.left + 8 && placed.left + placed.width + 6 <= anchor.left);
+  const withToolbar = shortcutHelpPlacement(anchor, bounds, 484, 660, { left: 425, top: 66, right: 580, bottom: 108 })!;
+  assert.equal(withToolbar.side, 'beside');
+  assert(withToolbar.left + withToolbar.width <= 419);
+  assert.notEqual(shortcutHelpPlacement({ ...anchor, left: 195 }, bounds, 484, 660)!.side, 'beside');
+});

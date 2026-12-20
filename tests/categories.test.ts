@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CATEGORY_COLORS, categoryColors, categoryColor, isCategoryColor, nextCategoryColor } from '../src/categories.ts';
+import { CATEGORY_COLORS, categoryColors, categoryColor, reorderedCategoryIds, isCategoryColor, nextCategoryColor } from '../src/categories.ts';
 
 test('legacy category colors are distinct and read-only, independent of displayed order or names', () => {
   const categories = ['e','c','a','b','d'].map((id, index) => ({ id, name: `分类 ${index}`, future: { keep: true } }));
@@ -24,4 +24,16 @@ test('saved colors are retained, defaults avoid them, unknown values stay untouc
   assert.equal(nextCategoryColor(['blue','green']),'teal');
   assert.equal(nextCategoryColor([...CATEGORY_COLORS.map(color => color.value),'blue']),'teal');
   for (const value of [undefined, null, 'future-color', '__proto__', 1]) assert.equal(isCategoryColor(value),false);
+});
+
+test('category moves only reorder visible peers and keep the slots of hidden and pinned neighbours', () => {
+  const categories = ['p1', 'b', 'p2', 'a', 'c', 'p3'].map(id => ({ id, name: id }));
+  const pinned = ['p1', 'p2', 'p3'];
+  assert.deepEqual(reorderedCategoryIds(categories, pinned, 'p3', 'p1', false), ['p3', 'b', 'p1', 'a', 'c', 'p2']);
+  assert.deepEqual(reorderedCategoryIds(categories, ['b', 'c'], 'b', 'c', true), ['p1', 'c', 'p2', 'a', 'b', 'p3']);
+  assert.equal(reorderedCategoryIds(categories, pinned, 'p1', 'b', true), null);
+  assert.equal(reorderedCategoryIds(categories, pinned, 'a', 'p1', false), null);
+  assert.equal(reorderedCategoryIds(categories, pinned, 'p2', 'p3', false), null);
+  assert.equal(reorderedCategoryIds(categories, pinned, 'p3', 'p3', true), null);
+  assert.deepEqual(categories.map(category => category.id), ['p1', 'b', 'p2', 'a', 'c', 'p3']);
 });

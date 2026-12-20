@@ -1,13 +1,13 @@
 import { useCallback, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Check, ChevronDown, RefreshCw } from 'lucide-react';
+import { Check, ChevronDown, RefreshCw, ShieldCheck } from 'lucide-react';
 import { FloatingMenu, type OpenMenu } from './FloatingMenu';
 import type { CheckCompletionStamp, useTasks } from './tasks';
 import './checks.css';
 
 export type CheckMode = 'auto' | 'manual';
-export function CheckControl({ snapshot, tasks, onSnapshot, onCheckCompletion, disabled = false }: {
-  snapshot: unknown; tasks: ReturnType<typeof useTasks>; onSnapshot: (value: unknown) => void;
+export function CheckControl({ snapshot, tasks, onSnapshot, onCheckCompletion, onAudit, disabled = false }: {
+  onAudit?: () => void; snapshot: unknown; tasks: ReturnType<typeof useTasks>; onSnapshot: (value: unknown) => void;
   onCheckCompletion: (stamp: CheckCompletionStamp | null) => void | Promise<void>; disabled?: boolean;
 }) {
   const mode: CheckMode = (snapshot as { checkMode?: CheckMode } | undefined)?.checkMode === 'manual' ? 'manual' : 'auto';
@@ -20,7 +20,10 @@ export function CheckControl({ snapshot, tasks, onSnapshot, onCheckCompletion, d
     if ('key' in event && event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     event.preventDefault();
     event.stopPropagation();
-    setMenu(menu ? null : { id: 'check-mode', anchor: event.currentTarget, last: 'key' in event && event.key === 'ArrowUp', label: '检查方式', items: (['auto', 'manual'] as const).map(value => ({ id: value, label: <><Check size={14} style={{ visibility: mode === value ? 'visible' : 'hidden' }} />{value === 'auto' ? '自动检查' : '手动检查'}</>, action: () => void change(value) })) });
+    setMenu(menu ? null : { id: 'check-mode', anchor: event.currentTarget, last: 'key' in event && event.key === 'ArrowUp', label: '检查方式', items: [
+      ...(['auto', 'manual'] as const).map(value => ({ id: value, label: <><Check size={14} style={{ visibility: mode === value ? 'visible' : 'hidden' }} />{value === 'auto' ? '自动检查' : '手动检查'}</>, action: () => void change(value) })),
+      ...(onAudit ? [{ id: 'audit', label: <><ShieldCheck size={15} />核对运行依赖</>, disabled: running, action: onAudit }] : []),
+    ] });
   }
   async function change(next: CheckMode) {
     if (next === mode || saving) return;

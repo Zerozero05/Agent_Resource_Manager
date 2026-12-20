@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Activity, ArrowLeftRight, Boxes, ChevronDown, Clock3, FolderOpen, Github, ListTree, Network, Palette, SlidersHorizontal } from 'lucide-react';
-import { SETTINGS_GROUPS, SETTINGS_SECTIONS, type SettingsSectionKey } from './settings-sections.ts';
+import { Activity, ArrowLeftRight, Boxes, ChevronDown, Clock3, FolderOpen, Github, ListTree, Network, Palette, Search, Settings2, SlidersHorizontal } from 'lucide-react';
+import { findSettingsSections, SETTINGS_GROUPS, SETTINGS_SECTIONS, type SettingsSectionKey } from './settings-sections.ts';
 import { outlineId } from './workspace';
 import './settings.css';
 
@@ -16,6 +16,15 @@ export function SettingsLayout({ paneId, expanded, onExpandedChange, activeSecti
   onActiveSectionChange: (section: SettingsSectionKey) => void; children: ReactNode;
 }) {
   const current = SETTINGS_SECTIONS[activeSection];
+  const sectionGroup = SETTINGS_GROUPS.find(group => group.sections.includes(activeSection))?.title;
+  const [openGroup, setOpenGroup] = useState(sectionGroup);
+  const [query, setQuery] = useState('');
+  const results = query.trim() ? findSettingsSections(query) : null;
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    setOpenGroup(sectionGroup);
+    setQuery('');
+  }, [activeSection, sectionGroup]);
   const [narrow, setNarrow] = useState(false);
   const [overlayOpen, setOverlayOpen] = useState(expanded ?? false);
   const [fitsColumn, setFitsColumn] = useState(false);
@@ -85,14 +94,34 @@ export function SettingsLayout({ paneId, expanded, onExpandedChange, activeSecti
   function activate(key: SettingsSectionKey) {
     const scroll = shell.current?.closest<HTMLElement>('[data-pane-scroll]');
     if (scroll) scrollPositions.current.set(activeSection, scroll.scrollTop);
+    if (query) {
+      setQuery('');
+      if (!narrow) search.current?.focus({ preventScroll: true });
+    }
     onActiveSectionChange(key);
     if (narrow) dismissDirectory();
+  }
+
+  function sectionButton(key: SettingsSectionKey) {
+    const Icon = sectionIcons[key];
+    return <button type="button" key={key} aria-current={activeSection === key ? 'page' : undefined}
+      aria-controls={panelId(paneId, key)} onClick={() => activate(key)}>
+      <Icon size={16} aria-hidden="true" /><span>{SETTINGS_SECTIONS[key].title}</span>
+    </button>;
   }
 
   return <SettingsContext.Provider value={{ paneId, activeSection }}>
     <section ref={shell} className="settings-shell" data-narrow={narrow || undefined} data-expanded={visible} aria-label="偏好设置">
       <div ref={directory} className="settings-directory" data-pane-sticky={narrow ? '' : undefined} onKeyDown={event => {
-        if (event.key !== 'Escape' || !narrow || !overlayOpen) return;
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+        if (query) {
+          event.preventDefault();
+          event.stopPropagation();
+          setQuery('');
+          search.current?.focus({ preventScroll: true });
+          return;
+        }
+        if (!narrow || !overlayOpen) return;
         event.preventDefault();
         event.stopPropagation();
         dismissDirectory();
@@ -107,15 +136,35 @@ export function SettingsLayout({ paneId, expanded, onExpandedChange, activeSecti
         </header>
         <aside ref={navigation} className="settings-navigation" hidden={!visible}>
           <nav id={navigationId} className="settings-navigation-items" aria-label="设置分类" hidden={!visible} inert={!visible}>
-            {SETTINGS_GROUPS.map(group => <div className="settings-navigation-group" role="group" aria-label={group.title} key={group.title}>
-              <span className="settings-navigation-group-title" aria-hidden="true">{group.title}</span>
-              {group.sections.map(key => {
-                const Icon = sectionIcons[key];
-                return <button type="button" key={key} aria-current={activeSection === key ? 'page' : undefined} aria-controls={panelId(paneId, key)} onClick={() => activate(key)}>
-                  <Icon size={16} aria-hidden="true" /><span>{SETTINGS_SECTIONS[key].title}</span>
-                </button>;
-              })}
-            </div>)}
+            <label className="settings-search">
+              <Search size={15} aria-hidden="true" />
+              <input type="search" value={query} ref={search} aria-label="搜索设置" placeholder="搜索设置" onChange={event => setQuery(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' && results?.length && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    activate(results[0]);
+                  }
+                }} />
+            </label>
+            {results ? <div className="settings-navigation-group" role="group" aria-label="搜索结果">
+              {results.map(sectionButton)}
+              {!results.length && <p className="muted" role="status">没有匹配的设置</p>}
+            </div> : SETTINGS_GROUPS.map((group, index) => {
+              const open = openGroup === group.title;
+              const Icon = group.sections.includes('storage') ? Boxes : group.sections.includes('network') ? Network : Settings2;
+              const id = navigationId + '-group-' + index;
+              return <div className="settings-navigation-group" role="group" aria-label={group.title} key={group.title}>
+                {group.sections.length === 1 ? sectionButton(group.sections[0]) : <>
+                  <button type="button" className="settings-group-toggle" data-current={sectionGroup === group.title || undefined}
+                    aria-expanded={open} aria-controls={id} onClick={() => setOpenGroup(open ? undefined : group.title)}>
+                    <Icon size={16} aria-hidden="true" /><span>{group.title}</span><ChevronDown size={14} aria-hidden="true" />
+                  </button>
+                  <div className="settings-navigation-group settings-subgroup" hidden={!open} id={id}>
+                    {group.sections.map(sectionButton)}
+                  </div>
+                </>}
+              </div>;
+            })}
           </nav>
         </aside>
       </div>

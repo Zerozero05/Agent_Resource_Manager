@@ -85,6 +85,15 @@
 .resource-toolbar-actions>.unified-pagination select{min-height:32px;padding-block:4px}
 .resource-return-detail{justify-self:start;align-self:flex-start;max-width:100%;padding:.35rem .2rem;border:0;background:transparent;color:var(--accent);overflow-wrap:anywhere;text-align:left}
 .resource-return-detail:hover{text-decoration:underline;text-underline-offset:.2em}
+/* Reserve both text lines before offscreen rows render. Wrapped and expanded rows stay intrinsic. */
+@container resource-panel (min-width:701px) {
+  .resource-row {min-height: max(72px, calc(3em + 30px))}
+  :root[data-density=comfortable] .resource-row {min-height: max(84px, calc(3em + 38px))}
+  .resource-row:not(.selected):not(:focus-within):not(:has(.resource-row-command-list)) {
+    content-visibility:auto;
+    contain-intrinsic-block-size:auto 0px;
+  }
+}
 .resource-list:has(.resource-detail:not([hidden])){overflow:visible}
 .resource-list>.resource-detail{padding:clamp(12px,2cqi,24px);border:none;border-bottom:1px solid var(--line);border-radius:0;scroll-margin-top:8px}
 .resource-list>.resource-detail:last-child{border:0;border-radius:0 0 14px 14px}

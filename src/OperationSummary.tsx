@@ -7,6 +7,7 @@ import './operation-summary.css';
 
 type Props = {
   tasks: readonly ManagerTask[];
+  historyControls?: React.ReactNode;
   visible?: boolean;
   onShowAll: () => void | Promise<void>;
   onDetails: (task: ManagerTask) => void | Promise<void>;
@@ -14,7 +15,7 @@ type Props = {
 };
 
 /** A view of the window's existing task service. Opening it performs no request. */
-export function OperationSummary({ tasks, visible = true, onShowAll, onDetails, onReturn }: Props) {
+export function OperationSummary({ tasks, historyControls, visible = true, onShowAll, onDetails, onReturn }: Props) {
   const trigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLElement>(null);
   const keyboardOpen = useRef(false), pending = useRef(false);
   const [open, setOpen] = useState(false), [error, setError] = useState('');
@@ -86,12 +87,13 @@ export function OperationSummary({ tasks, visible = true, onShowAll, onDetails, 
     finally { pending.current = false; setWorking(''); }
   };
   return <>
-    <button ref={trigger} className="history-sidebar-entry" type="button" aria-label="操作记录" aria-expanded={open && visible} aria-controls={panelId} title={activeCount ? `操作记录 · ${activeCount} 项进行中` : '查看最近操作摘要'} onClick={event => {
+    <button ref={trigger} className="history-sidebar-entry" type="button" aria-label="操作记录" aria-expanded={open && visible} aria-controls={panelId} title={activeCount ? `操作记录 · ${activeCount} 项进行中` : `查看最近操作摘要 · 共 ${publicTasks.length} 条`} onClick={event => {
       if (open) { close(); return; }
       keyboardOpen.current = event.detail === 0; setError(''); setPosition(previous => ({ ...previous, ready: false })); setOpen(true);
-    }}>{activeCount ? <LoaderCircle className="spin" size={17} /> : <History size={17} />}<span>操作记录</span><small>{activeCount ? `${activeCount} 进行中` : publicTasks.length}</small></button>
+    }}>{activeCount ? <LoaderCircle className="spin" size={17} /> : <History size={17} />}<span>操作记录</span>{!!activeCount && <small>{activeCount} 进行中</small>}</button>
     {open && visible && createPortal(<section ref={panel} id={panelId} className={`operation-summary ${position.compact ? 'is-compact' : ''}`} role="region" aria-labelledby={headingId} tabIndex={-1} style={{ position: 'fixed', left: position.left, top: position.top, width: position.width, maxHeight: position.maxHeight, visibility: position.ready ? 'visible' : 'hidden' }}>
       <header className="operation-summary-header"><div><h2 id={headingId}>最近操作</h2><p>{activeCount ? `${activeCount} 项进行中 · ` : ''}共 {publicTasks.length} 条</p></div><button type="button" className="icon-button" aria-label="关闭操作摘要" onClick={() => close(true)}><X size={17} /></button></header>
+      {historyControls}
       {!position.compact && <div className="operation-summary-list">{rows.map(task => <article className={`operation-summary-row ${task.status}`} key={task.id}>
         <div className="operation-summary-title"><strong title={task.label}>{task.label}</strong><span>{taskStatus[task.status] || task.status}</span></div>
         {(task.stage !== task.label || task.progress) && <p className="operation-summary-stage" title={task.stage}>{task.stage}{task.progress && task.progress.total > 0 && ` · ${task.progress.completed}/${task.progress.total}`}</p>}
